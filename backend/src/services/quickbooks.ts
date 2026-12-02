@@ -5,6 +5,7 @@ import { Customer } from "../models/Customer";
 import { Invoice } from "../models/Invoice";
 import { Company } from "../models/Company";
 import { QbPaymentLog } from "../models/QbPaymentLog";
+import { afterInvoiceArChange } from "./lateFees";
 
 const AUTH_URL = "https://appcenter.intuit.com/connect/oauth2";
 const TOKEN_URL = "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer";
@@ -650,6 +651,9 @@ export async function syncInvoicesFromQuickBooks(companyId: string) {
           statusAfter: status,
           source: "sync",
         });
+        void afterInvoiceArChange(String(existing._id), { balanceBefore, statusBefore }).catch(
+          (err) => console.error("[late-fees]", err instanceof Error ? err.message : err)
+        );
       }
       updated += 1;
       continue;
@@ -996,6 +1000,9 @@ export async function syncInvoiceByQuickBooksId(companyId: string, qbInvoiceId: 
         statusAfter: status,
         source: "sync",
       });
+      void afterInvoiceArChange(String(existing._id), { balanceBefore, statusBefore }).catch(
+        (err) => console.error("[late-fees]", err instanceof Error ? err.message : err)
+      );
     }
     return { invoice: existing, updated: true as const };
   }

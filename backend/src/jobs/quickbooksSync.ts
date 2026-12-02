@@ -2,6 +2,7 @@ import cron from "node-cron";
 import { env } from "../config/env";
 import { QuickBooksConnection } from "../models/QuickBooksConnection";
 import { quickbooksConfigured, syncInvoicesFromQuickBooks } from "../services/quickbooks";
+import { sweepPastDueLateFees } from "../services/lateFees";
 
 let running = false;
 
@@ -25,6 +26,7 @@ export async function syncAllQuickBooksConnections() {
     const companyId = String(conn.companyId);
     try {
       const result = await syncInvoicesFromQuickBooks(companyId);
+      await sweepPastDueLateFees(companyId);
       results.push({ companyId, ok: true, summary: result.summary });
       console.log(`[qb-cron] ${companyId}: ${result.summary}`);
     } catch (err) {

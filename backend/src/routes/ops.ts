@@ -221,7 +221,7 @@ router.get("/invoices", async (req, res, next) => {
     const balance = String(req.query.balance || "");
     if (balance === "past_due") {
       andClauses.push({
-        status: { $nin: ["paid", "void"] },
+        status: { $in: ["past_due", "sent", "unpaid"] },
         $or: [{ status: "past_due" }, { dueDate: { $lt: phoenixTodayStart } }],
       });
     } else if (balance === "unpaid") {
@@ -304,6 +304,9 @@ router.patch("/invoices/:id", requireRole("admin"), async (req, res, next) => {
       res.status(404).json({ error: "Invoice not found" });
       return;
     }
+
+    const balanceBeforeEdit = invoice.balanceDue;
+    const statusBeforeEdit = invoice.status;
 
     const {
       status,
@@ -403,6 +406,12 @@ router.patch("/invoices/:id", requireRole("admin"), async (req, res, next) => {
       : editNote;
 
     await invoice.save();
+
+    const { afterInvoiceArChange } = await import("../services/lateFees");
+    void afterInvoiceArChange(String(invoice._id), {
+      balanceBefore: balanceBeforeEdit,
+      statusBefore: statusBeforeEdit,
+    }).catch((err) => console.error("[late-fees]", err instanceof Error ? err.message : err));
 
     // Cesar: WMS edit → QuickBooks (amount / due / notes; paid → Payment; void → void)
     let qbSync: {

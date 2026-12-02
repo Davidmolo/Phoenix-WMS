@@ -197,7 +197,10 @@ router.post("/sync", async (req, res, next) => {
       res.status(503).json({ error: "QuickBooks is not configured on the server" });
       return;
     }
-    const result = await syncInvoicesFromQuickBooks(req.auth!.companyId);
+    const companyId = req.auth!.companyId;
+    const result = await syncInvoicesFromQuickBooks(companyId);
+    const { sweepPastDueLateFees } = await import("../services/lateFees");
+    await sweepPastDueLateFees(companyId);
     res.json(result);
   } catch (err) {
     next(err);

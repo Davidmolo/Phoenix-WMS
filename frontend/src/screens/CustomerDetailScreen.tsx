@@ -531,7 +531,21 @@ export default function CustomerDetailPage({ customerId }: { customerId: string 
                         <div>
                           <span className="font-semibold text-text">Limit use: </span>
                           {data.credit.creditPct ?? 0}%
-                          {data.credit.hold ? " — on hold" : null}
+                          {(() => {
+                            const pct = data.credit.creditPct ?? 0;
+                            const codes = data.credit.codes ?? [];
+                            if (pct >= 80 && codes.includes("CREDIT_LIMIT") && data.credit.hold) {
+                              return " — on hold";
+                            }
+                            if (pct >= 80) return " — alert sent";
+                            if (
+                              data.credit.hold &&
+                              (codes.includes("PREPAY_BALANCE") || codes.includes("PAYMENT_PENDING"))
+                            ) {
+                              return " — on hold";
+                            }
+                            return null;
+                          })()}
                         </div>
                       ) : null}
                     </>
