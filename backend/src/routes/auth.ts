@@ -4,15 +4,22 @@ import { z } from "zod";
 import { User } from "../models/User";
 import { signToken, requireAuth } from "../middleware/auth";
 import { loadInvite, activateCustomerPortal } from "../services/portalInvite";
+import { rateLimit } from "../middleware/rateLimit";
 
 const router = Router();
+
+const loginRateLimit = rateLimit({
+  windowMs: 60_000,
+  max: 20,
+  message: "Too many login attempts — wait a minute and try again.",
+});
 
 const loginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(1),
 });
 
-router.post("/login", async (req, res, next) => {
+router.post("/login", loginRateLimit, async (req, res, next) => {
   try {
     const body = loginSchema.parse(req.body);
     const user = await User.findOne({ email: body.email.toLowerCase(), active: true });

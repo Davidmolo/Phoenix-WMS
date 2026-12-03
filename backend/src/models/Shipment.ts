@@ -101,6 +101,25 @@ const shipmentSchema = new Schema(
     expectedPalletCount: { type: Number, default: null },
     /** Cesar BOL workflow — draft/open until signed close; then immutable via BolRecord */
     bol: { type: bolWorkflowSchema, default: () => ({}) },
+    /** Phase 2 — approved pickup (customer names carrier in advance). */
+    pickupAuth: {
+      type: new Schema(
+        {
+          mcNumber: { type: String, default: "" },
+          driverName: { type: String, default: "" },
+          truckNumber: { type: String, default: "" },
+          trailerNumber: { type: String, default: "" },
+          pickupNumber: { type: String, default: "" },
+          driverIdLast4: { type: String, default: "" },
+        },
+        { _id: false }
+      ),
+      default: () => ({}),
+    },
+    pickupChangeFlag: { type: Boolean, default: false },
+    pickupChangeNote: { type: String, default: "" },
+    releasedByEmail: { type: String, default: "" },
+    releasedByUserId: { type: Schema.Types.ObjectId, ref: "User", default: null },
   },
   { timestamps: true }
 );

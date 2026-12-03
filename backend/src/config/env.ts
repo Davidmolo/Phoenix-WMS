@@ -74,4 +74,11 @@ export const env = {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean),
+  /** Phase 2 — empty = any staff may release; else allowlist only. */
+  releaseStaffEmails: String(process.env.RELEASE_STAFF_EMAILS || "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean),
+  /** When true (default), outbound ship must match expected pickupAuth when present. */
+  pickupEnforcementEnabled: process.env.PICKUP_ENFORCEMENT_ENABLED !== "false",
 };

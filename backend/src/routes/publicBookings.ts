@@ -16,8 +16,15 @@ import {
 } from "../services/bookingAvailability";
 import { env } from "../config/env";
 import { sendBookingNotifyEmail, sendInquiryNotifyEmail } from "../services/mail";
+import { rateLimit } from "../middleware/rateLimit";
 
 const router = Router();
+
+const inquiryRateLimit = rateLimit({
+  windowMs: 60_000,
+  max: 8,
+  message: "Too many inquiries — try again in a minute.",
+});
 
 /** Resolve the single Phoenix company (or ?company= slug later). */
 async function resolveCompany() {
@@ -155,7 +162,7 @@ router.get("/slots", async (req, res, next) => {
  * Cesar/Darya Oct 12: Request for information (no confirmed dock slot).
  * Emails Cesar — does not create a Booking.
  */
-router.post("/inquiry", async (req, res, next) => {
+router.post("/inquiry", inquiryRateLimit, async (req, res, next) => {
   try {
     const companyName = String(req.body.companyName || "").trim();
     const contactName = String(req.body.contactName || "").trim();

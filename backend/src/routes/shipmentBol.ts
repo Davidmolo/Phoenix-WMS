@@ -17,6 +17,7 @@ import {
 import { readUploadFile } from "../services/bolStorage";
 import { customerOutboundHold, resolveHoldOverride } from "../services/creditHold";
 import { HoldOverrideLog } from "../models/HoldOverrideLog";
+import { releaseStaffAllowed } from "../services/pickupRelease";
 
 const router = Router();
 
@@ -220,11 +221,19 @@ router.post("/:id/bol/close", requireRole("admin", "staff"), async (req, res, ne
     }
 
     if (shipment.direction === "outbound") {
+      const actor = await User.findById(req.auth!.userId).select("email");
+      const staffEmail = actor?.email || req.auth!.email;
+      if (!releaseStaffAllowed(staffEmail)) {
+        res.status(403).json({
+          error: "Your login is not on the approved release staff list.",
+          code: "RELEASE_STAFF",
+        });
+        return;
+      }
       const hold = await customerOutboundHold(
         String(shipment.companyId),
         String(shipment.customerId)
       );
-      const actor = await User.findById(req.auth!.userId).select("email");
       const override = resolveHoldOverride(hold, {
         lienOverride: req.body.lienOverride === true,
         lienOverrideReason: req.body.lienOverrideReason,

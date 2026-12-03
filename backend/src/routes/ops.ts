@@ -13,6 +13,7 @@ import { Location } from "../models/Location";
 import { Request as WhRequest } from "../models/Request";
 import { paginationMeta, parsePagination } from "../utils/pagination";
 import { ACTIVE_PALLET_STATUSES } from "../constants/palletStatus";
+import { unpaidOver30Days } from "../services/arAlerts";
 
 const router = Router();
 
@@ -126,6 +127,12 @@ router.get("/dashboard", async (req, res, next) => {
       creditAlert = hold.portalWarning || "";
     }
 
+    let arOver30Count = 0;
+    if (req.auth!.role !== "customer") {
+      const arRows = await unpaidOver30Days(String(companyId));
+      arOver30Count = arRows.length;
+    }
+
     res.json({
       kpis: {
         activePallets,
@@ -139,6 +146,7 @@ router.get("/dashboard", async (req, res, next) => {
         availableSqft,
         revenueMtd,
         revenueLastMonth,
+        arOver30Count,
       },
       recentShipments,
       creditAlert,
@@ -593,6 +601,17 @@ router.post("/invoices/:id/send", requireRole("admin", "staff"), async (req, res
       emailedTo: to,
       payHint: "Zelle (and portal). QuickBooks Pay Now is used when the invoice is in QBO.",
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** David #10 — open invoices 30+ days (alert only). */
+router.get("/ar-alerts", requireRole("admin", "staff"), async (req, res, next) => {
+  try {
+    const rows = await unpaidOver30Days(req.auth!.companyId);
+    const totalBalance = Math.round(rows.reduce((s, r) => s + r.balanceDue, 0) * 100) / 100;
+    res.json({ rows, count: rows.length, totalBalance });
   } catch (err) {
     next(err);
   }

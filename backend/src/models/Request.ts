@@ -28,6 +28,21 @@ const requestSchema = new Schema(
     palletIds: [{ type: Schema.Types.ObjectId, ref: "Pallet" }],
     dateRequested: { type: Date, default: Date.now },
     scheduledDate: { type: Date, default: null },
+    /** Phase 2 — portal outbound: who may pick up (copied to Expected on approve). */
+    pickupAuth: {
+      type: new Schema(
+        {
+          mcNumber: { type: String, default: "" },
+          driverName: { type: String, default: "" },
+          truckNumber: { type: String, default: "" },
+          trailerNumber: { type: String, default: "" },
+          pickupNumber: { type: String, default: "" },
+          driverIdLast4: { type: String, default: "" },
+        },
+        { _id: false }
+      ),
+      default: () => ({}),
+    },
   },
   { timestamps: true }
 );

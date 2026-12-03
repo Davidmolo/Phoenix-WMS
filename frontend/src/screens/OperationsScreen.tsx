@@ -171,6 +171,11 @@ export default function OperationsPage({ mode = "all" }: { mode?: OpsMode }) {
   const [lienOverride, setLienOverride] = useState(false);
   const [lienOverrideReason, setLienOverrideReason] = useState("");
   const [expectedOutboundId, setExpectedOutboundId] = useState("");
+  const [shipScac, setShipScac] = useState("");
+  const [shipDriverName, setShipDriverName] = useState("");
+  const [shipDriverIdLast4, setShipDriverIdLast4] = useState("");
+  const [shipTruckNumber, setShipTruckNumber] = useState("");
+  const [shipPickupNumber, setShipPickupNumber] = useState("");
   const [billingHold, setBillingHold] = useState<{
     hold: boolean;
     message?: string;
@@ -261,6 +266,14 @@ export default function OperationsPage({ mode = "all" }: { mode?: OpsMode }) {
     if (exp.sealNumber) setShipSealNumber(exp.sealNumber);
     if (exp.shipTo) setShipTo(exp.shipTo);
     if (exp.weightLbs != null) setShipWeightLbs(String(exp.weightLbs));
+    if (exp.scac) setShipScac(exp.scac);
+    const auth = exp.pickupAuth;
+    if (auth?.mcNumber) setShipScac(auth.mcNumber);
+    if (auth?.driverName) setShipDriverName(auth.driverName);
+    if (auth?.driverIdLast4) setShipDriverIdLast4(auth.driverIdLast4);
+    if (auth?.truckNumber) setShipTruckNumber(auth.truckNumber);
+    if (auth?.pickupNumber) setShipPickupNumber(auth.pickupNumber);
+    if (auth?.trailerNumber) setShipTrailerNumber(auth.trailerNumber);
     const picked = (exp.palletIds || []).map((p) => (typeof p === "string" ? p : p._id));
     if (picked.length) setSelectedShipIds(picked);
   }, [expectedOutboundId, expectedOutData]);
@@ -528,6 +541,55 @@ export default function OperationsPage({ mode = "all" }: { mode?: OpsMode }) {
     }
   }
 
+  async function postShip(pickupChangeAcknowledged = false) {
+    const result = await api<{ shipment: Shipment; nextStep?: string }>("/shipments/ship", {
+      method: "POST",
+      token,
+      body: JSON.stringify({
+        warehouseId: warehouse!._id,
+        customerId: customerId || undefined,
+        palletIds: selectedShipIds,
+        billAsFtl,
+        carrier: shipCarrier,
+        scac: shipScac,
+        trailerNumber: shipTrailerNumber,
+        sealNumber: shipSealNumber,
+        shipTo: shipTo || undefined,
+        weightLbs: shipWeightLbs === "" ? undefined : Number(shipWeightLbs),
+        driverName: shipDriverName,
+        driverIdLast4: shipDriverIdLast4,
+        truckNumber: shipTruckNumber,
+        pickupNumber: shipPickupNumber,
+        expectedShipmentId: expectedOutboundId || undefined,
+        pickupChangeAcknowledged,
+        lienOverride: isStaff && lienOverride,
+        lienOverrideReason: isStaff && lienOverride ? lienOverrideReason : undefined,
+      }),
+    });
+    setMessage(
+      `Shipped ${selectedShipIds.length} pallet(s) — ${result.shipment._id.slice(-6)}${
+        result.shipment.bolNumber ? ` · BOL ${result.shipment.bolNumber}` : ""
+      }. Close BOL on the shipment to create the QuickBooks invoice.`
+    );
+    if (result.shipment?.bolNumber) {
+      setBolInfo({ id: result.shipment._id, bolNumber: result.shipment.bolNumber });
+    }
+    setSelectedShipIds([]);
+    setShipCarrier("");
+    setShipTrailerNumber("");
+    setShipSealNumber("");
+    setShipTo("");
+    setShipWeightLbs("");
+    setShipScac("");
+    setShipDriverName("");
+    setShipDriverIdLast4("");
+    setShipTruckNumber("");
+    setShipPickupNumber("");
+    setExpectedOutboundId("");
+    invalidateApiCache();
+    await Promise.all([reloadShipments(), reloadPallets(), reloadLocs(), reloadDash(), reloadExpectedOut()]);
+  }
+
   async function onShip(e: FormEvent) {
     e.preventDefault();
     if (!token || !warehouse || selectedShipIds.length === 0) return;
@@ -548,52 +610,27 @@ export default function OperationsPage({ mode = "all" }: { mode?: OpsMode }) {
     setMessage("");
     setBolInfo(null);
     try {
-      const result = await api<{ shipment: Shipment; nextStep?: string }>(
-        "/shipments/ship",
-        {
-          method: "POST",
-          token,
-          body: JSON.stringify({
-            warehouseId: warehouse._id,
-            customerId: customerId || undefined,
-            palletIds: selectedShipIds,
-            billAsFtl,
-            carrier: shipCarrier,
-            trailerNumber: shipTrailerNumber,
-            sealNumber: shipSealNumber,
-            shipTo: shipTo || undefined,
-            weightLbs: shipWeightLbs === "" ? undefined : Number(shipWeightLbs),
-            expectedShipmentId: expectedOutboundId || undefined,
-            lienOverride: isStaff && lienOverride,
-            lienOverrideReason: isStaff && lienOverride ? lienOverrideReason : undefined,
-          }),
-        }
-      );
-      setMessage(
-        `Shipped ${selectedShipIds.length} pallet(s) — ${result.shipment._id.slice(-6)}${
-          result.shipment.bolNumber ? ` · BOL ${result.shipment.bolNumber}` : ""
-        }. Close BOL on the shipment to create the QuickBooks invoice.`
-      );
-      if (result.shipment?.bolNumber) {
-        setBolInfo({ id: result.shipment._id, bolNumber: result.shipment.bolNumber });
-      }
-      setSelectedShipIds([]);
-      setShipCarrier("");
-      setShipTrailerNumber("");
-      setShipSealNumber("");
-      setShipTo("");
-      setShipWeightLbs("");
-      setExpectedOutboundId("");
-      invalidateApiCache();
-      await Promise.all([
-        reloadShipments(),
-        reloadPallets(),
-        reloadLocs(),
-        reloadDash(),
-        reloadExpectedOut(),
-      ]);
+      await postShip(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Ship failed");
+      const msg = err instanceof Error ? err.message : "Ship failed";
+      if (/callback|call the customer/i.test(msg)) {
+        const ok = await dialog.confirm({
+          title: "Customer callback required",
+          message: `${msg} Confirm you verified pickup details with the customer on file.`,
+          confirmLabel: "Verified — ship",
+        });
+        if (ok) {
+          try {
+            await postShip(true);
+          } catch (err2) {
+            setError(err2 instanceof Error ? err2.message : "Ship failed");
+          }
+        } else {
+          setError(msg);
+        }
+      } else {
+        setError(msg);
+      }
     } finally {
       setBusy(false);
     }
@@ -1322,6 +1359,16 @@ export default function OperationsPage({ mode = "all" }: { mode?: OpsMode }) {
                     : " Contact Phoenix before shipping."}
                 </Alert>
               ) : null}
+              {expectedOutboundId ? (
+                (() => {
+                  const exp = (expectedOutData?.shipments ?? []).find((s) => s._id === expectedOutboundId);
+                  return exp?.pickupChangeFlag ? (
+                    <Alert tone="info">
+                      Customer pickup details changed — verify with the customer on file before releasing.
+                    </Alert>
+                  ) : null;
+                })()
+              ) : null}
               <div
                 className={
                   mode === "ship"
@@ -1371,6 +1418,42 @@ export default function OperationsPage({ mode = "all" }: { mode?: OpsMode }) {
                   <Input
                     value={shipCarrier}
                     onChange={(e) => setShipCarrier(e.target.value)}
+                    placeholder="Optional"
+                  />
+                </Field>
+                <Field label="MC / SCAC" hint="Must match approved pickup when set on Expected.">
+                  <Input
+                    value={shipScac}
+                    onChange={(e) => setShipScac(e.target.value)}
+                    placeholder="Optional"
+                  />
+                </Field>
+                <Field label="Driver name">
+                  <Input
+                    value={shipDriverName}
+                    onChange={(e) => setShipDriverName(e.target.value)}
+                    placeholder="Optional"
+                  />
+                </Field>
+                <Field label="Driver ID (last 4)">
+                  <Input
+                    value={shipDriverIdLast4}
+                    onChange={(e) => setShipDriverIdLast4(e.target.value)}
+                    placeholder="Optional"
+                    maxLength={4}
+                  />
+                </Field>
+                <Field label="Truck #">
+                  <Input
+                    value={shipTruckNumber}
+                    onChange={(e) => setShipTruckNumber(e.target.value)}
+                    placeholder="Optional"
+                  />
+                </Field>
+                <Field label="Pickup #">
+                  <Input
+                    value={shipPickupNumber}
+                    onChange={(e) => setShipPickupNumber(e.target.value)}
                     placeholder="Optional"
                   />
                 </Field>

@@ -49,6 +49,12 @@ export default function RequestsPage() {
   const [weightLbs, setWeightLbs] = useState("");
   const [dateNeeded, setDateNeeded] = useState("");
   const [pickedPalletIds, setPickedPalletIds] = useState<string[]>([]);
+  const [pickMc, setPickMc] = useState("");
+  const [pickDriver, setPickDriver] = useState("");
+  const [pickTruck, setPickTruck] = useState("");
+  const [pickTrailer, setPickTrailer] = useState("");
+  const [pickPickupNo, setPickPickupNo] = useState("");
+  const [pickDriverId, setPickDriverId] = useState("");
   const { data: myPallets } = useApiQuery<{ pallets: Pallet[] }>(
     isPortal && type === "Outbound" ? "/pallets?limit=200" : null
   );
@@ -66,6 +72,10 @@ export default function RequestsPage() {
     if (!token) return;
     if (abnormalPallets && !abnormalPalletSize.trim()) {
       setErr("Please enter the abnormal pallet size(s).");
+      return;
+    }
+    if (type === "Outbound" && !pickMc.trim()) {
+      setErr("MC / SCAC is required on outbound requests.");
       return;
     }
     setBusy(true);
@@ -89,6 +99,17 @@ export default function RequestsPage() {
           weightLbs: weightLbs === "" ? null : Number(weightLbs),
           dateNeeded: dateNeeded || null,
           palletIds: type === "Outbound" ? pickedPalletIds : [],
+          pickupAuth:
+            type === "Outbound"
+              ? {
+                  mcNumber: pickMc,
+                  driverName: pickDriver,
+                  truckNumber: pickTruck,
+                  trailerNumber: pickTrailer,
+                  pickupNumber: pickPickupNo,
+                  driverIdLast4: pickDriverId,
+                }
+              : undefined,
         }),
       });
       setMsg(
@@ -103,6 +124,12 @@ export default function RequestsPage() {
       setWeightLbs("");
       setDateNeeded("");
       setPickedPalletIds([]);
+      setPickMc("");
+      setPickDriver("");
+      setPickTruck("");
+      setPickTrailer("");
+      setPickPickupNo("");
+      setPickDriverId("");
       setPage(1);
       invalidateApiCache("/requests");
       await reload();
@@ -173,6 +200,14 @@ export default function RequestsPage() {
       key: "ref",
       header: "PO / Job",
       render: (r) => r.jobName || r.poNumber || r.ref || "—",
+    },
+    {
+      key: "pickup",
+      header: "Pickup",
+      render: (r) =>
+        r.type === "Outbound" && r.pickupAuth?.mcNumber
+          ? `${r.pickupAuth.mcNumber}${r.pickupAuth.driverName ? ` · ${r.pickupAuth.driverName}` : ""}`
+          : "—",
     },
     {
       key: "abnormal",
@@ -287,6 +322,37 @@ export default function RequestsPage() {
               </Field>
             </FormGrid>
             {type === "Outbound" ? (
+              <>
+                <p className="m-0 text-xs font-medium text-navy">
+                  Approved pickup — who may pick up freight (enforced when the dock ships)
+                </p>
+                <FormGrid>
+                  <Field label="MC / SCAC" hint="Carrier or broker MC#">
+                    <Input value={pickMc} onChange={(e) => setPickMc(e.target.value)} required />
+                  </Field>
+                  <Field label="Driver name">
+                    <Input value={pickDriver} onChange={(e) => setPickDriver(e.target.value)} />
+                  </Field>
+                  <Field label="Driver ID (last 4)">
+                    <Input
+                      value={pickDriverId}
+                      onChange={(e) => setPickDriverId(e.target.value)}
+                      maxLength={4}
+                    />
+                  </Field>
+                  <Field label="Truck #">
+                    <Input value={pickTruck} onChange={(e) => setPickTruck(e.target.value)} />
+                  </Field>
+                  <Field label="Trailer #">
+                    <Input value={pickTrailer} onChange={(e) => setPickTrailer(e.target.value)} />
+                  </Field>
+                  <Field label="Pickup #">
+                    <Input value={pickPickupNo} onChange={(e) => setPickPickupNo(e.target.value)} />
+                  </Field>
+                </FormGrid>
+              </>
+            ) : null}
+            {type === "Outbound" ? (
               <Field label="Pallets to ship" hint="Check the ones you want. Leave them all unchecked to send a quantity only.">
                 {shippablePallets.length === 0 ? (
                   <p className="m-0 text-sm text-muted">No stored or staged pallets on your account yet.</p>
@@ -394,6 +460,16 @@ export default function RequestsPage() {
                 {(openRequest.palletIds || [])
                   .map((p) => (typeof p === "string" ? p : p.externalId || p._id))
                   .join(", ") || "Quantity only — no specific pallets"}
+              </p>
+            ) : null}
+            {openRequest.type === "Outbound" && openRequest.pickupAuth?.mcNumber ? (
+              <p className="m-0">
+                <span className="font-semibold text-navy">Approved pickup: </span>
+                {openRequest.pickupAuth.mcNumber}
+                {openRequest.pickupAuth.driverName ? ` · ${openRequest.pickupAuth.driverName}` : ""}
+                {openRequest.pickupAuth.trailerNumber
+                  ? ` · trailer ${openRequest.pickupAuth.trailerNumber}`
+                  : ""}
               </p>
             ) : null}
             <p className="m-0"><span className="font-semibold text-navy">Date needed: </span>{openRequest.scheduledDate ? dateLabel(openRequest.scheduledDate) : "—"}</p>

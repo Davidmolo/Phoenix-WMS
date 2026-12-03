@@ -193,10 +193,26 @@ export default function CustomerDetailPage({ customerId }: { customerId: string 
   const [saveBusy, setSaveBusy] = useState(false);
   const [saveMsg, setSaveMsg] = useState("");
   const [saveErr, setSaveErr] = useState("");
+  const [achRouting, setAchRouting] = useState("");
+  const [achAccount, setAchAccount] = useState("");
+  const [achBusy, setAchBusy] = useState(false);
+  const [achMsg, setAchMsg] = useState("");
+  const [achErr, setAchErr] = useState("");
 
   useEffect(() => {
     if (c && !editing) setForm(formFromCustomer(c));
   }, [c, editing]);
+
+  useEffect(() => {
+    if (!c) return;
+    if (c.achChangePending) {
+      setAchRouting("");
+      setAchAccount("");
+    } else {
+      setAchRouting(c.achRoutingLast4 || "");
+      setAchAccount(c.achAccountLast4 || "");
+    }
+  }, [c]);
 
   function beginEdit() {
     if (!c) return;
@@ -210,6 +226,58 @@ export default function CustomerDetailPage({ customerId }: { customerId: string 
     if (c) setForm(formFromCustomer(c));
     setEditing(false);
     setSaveErr("");
+  }
+
+  async function confirmAchBank() {
+    if (!token || !c) return;
+    const routing = achRouting.trim().slice(-4);
+    const account = achAccount.trim().slice(-4);
+    if (!/^\d{4}$/.test(routing) || !/^\d{4}$/.test(account)) {
+      setAchErr("Enter the last 4 digits of routing and account after phone verification.");
+      return;
+    }
+    setAchBusy(true);
+    setAchErr("");
+    setAchMsg("");
+    try {
+      await api(`/customers/${c._id}`, {
+        method: "PATCH",
+        token,
+        body: JSON.stringify({
+          achBankConfirmed: true,
+          achRoutingLast4: routing,
+          achAccountLast4: account,
+        }),
+      });
+      setAchMsg("ACH on file updated.");
+      invalidateApiCache(`/customers/${c._id}`);
+      await reload();
+    } catch (ex) {
+      setAchErr(ex instanceof Error ? ex.message : "Could not confirm ACH");
+    } finally {
+      setAchBusy(false);
+    }
+  }
+
+  async function dismissAchChange() {
+    if (!token || !c) return;
+    setAchBusy(true);
+    setAchErr("");
+    setAchMsg("");
+    try {
+      await api(`/customers/${c._id}`, {
+        method: "PATCH",
+        token,
+        body: JSON.stringify({ achChangeDismiss: true }),
+      });
+      setAchMsg("Pending ACH change dismissed.");
+      invalidateApiCache(`/customers/${c._id}`);
+      await reload();
+    } catch (ex) {
+      setAchErr(ex instanceof Error ? ex.message : "Could not dismiss");
+    } finally {
+      setAchBusy(false);
+    }
   }
 
   async function saveEdit(e: FormEvent) {
@@ -564,6 +632,69 @@ export default function CustomerDetailPage({ customerId }: { customerId: string 
                 </div>
               </CardBody>
             </Card>
+
+            {isStaff ? (
+              <Card className="mb-5" id="customer-ach">
+                <CardBody>
+                  <CardTitle>ACH on file</CardTitle>
+                  <p className="mt-1 mb-3 text-xs text-muted">
+                    Store last-4 only after you verify by phone. Portal change requests land here as
+                    pending.
+                  </p>
+                  {achErr ? <Alert tone="danger">{achErr}</Alert> : null}
+                  {achMsg ? <Alert tone="info">{achMsg}</Alert> : null}
+                  {c.achChangePending ? (
+                    <Alert tone="info" className="mb-3">
+                      {c.achChangeNote || "Customer requested an ACH change via the portal."}
+                    </Alert>
+                  ) : null}
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="text-sm">
+                      <span className="font-semibold text-text">Routing ···</span>
+                      {c.achRoutingLast4 || "—"}
+                    </div>
+                    <div className="text-sm">
+                      <span className="font-semibold text-text">Account ···</span>
+                      {c.achAccountLast4 || "—"}
+                    </div>
+                  </div>
+                  <FormGrid className="mt-4">
+                    <Field label="Routing last 4" hint="After phone callback">
+                      <Input
+                        value={achRouting}
+                        onChange={(e) => setAchRouting(e.target.value.replace(/\D/g, "").slice(-4))}
+                        placeholder="1234"
+                        maxLength={4}
+                      />
+                    </Field>
+                    <Field label="Account last 4">
+                      <Input
+                        value={achAccount}
+                        onChange={(e) => setAchAccount(e.target.value.replace(/\D/g, "").slice(-4))}
+                        placeholder="5678"
+                        maxLength={4}
+                      />
+                    </Field>
+                  </FormGrid>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button type="button" size="sm" loading={achBusy} onClick={() => void confirmAchBank()}>
+                      Confirm ACH change
+                    </Button>
+                    {c.achChangePending ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        loading={achBusy}
+                        onClick={() => void dismissAchChange()}
+                      >
+                        Dismiss request
+                      </Button>
+                    ) : null}
+                  </div>
+                </CardBody>
+              </Card>
+            ) : null}
 
             {isStaff ? (
               <Card className="mb-5" id="customer-contacts">

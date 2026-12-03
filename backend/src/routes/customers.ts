@@ -375,6 +375,16 @@ router.patch("/:id", async (req, res, next) => {
       if (req.body.email !== undefined) customer.email = String(req.body.email ?? "").trim();
       if (req.body.phone !== undefined) customer.phone = String(req.body.phone ?? "").trim();
       if (req.body.address !== undefined) customer.address = String(req.body.address ?? "").trim();
+      if (req.body.achRoutingLast4 !== undefined || req.body.achAccountLast4 !== undefined) {
+        const routing = String(req.body.achRoutingLast4 ?? "").trim().slice(-4);
+        const account = String(req.body.achAccountLast4 ?? "").trim().slice(-4);
+        if (!routing || !account) {
+          res.status(400).json({ error: "ACH change requires routing and account last-4." });
+          return;
+        }
+        customer.achChangePending = true;
+        customer.achChangeNote = `Portal requested change to routing ···${routing} / account ···${account}`;
+      }
       await customer.save();
       res.json({ customer });
       return;
@@ -546,6 +556,26 @@ router.patch("/:id", async (req, res, next) => {
       }
       if (req.body.transportOutboundFee !== undefined) {
         customer.transportOutboundFee = Number(req.body.transportOutboundFee) || 0;
+      }
+    }
+
+    if (role === "admin" || role === "staff") {
+      if (req.body.achBankConfirmed === true) {
+        const routing = String(req.body.achRoutingLast4 ?? customer.achRoutingLast4 ?? "").trim().slice(-4);
+        const account = String(req.body.achAccountLast4 ?? customer.achAccountLast4 ?? "").trim().slice(-4);
+        if (!routing || !account) {
+          res.status(400).json({
+            error: "Confirm ACH with routing and account last-4 after phone verification.",
+          });
+          return;
+        }
+        customer.achRoutingLast4 = routing;
+        customer.achAccountLast4 = account;
+        customer.achChangePending = false;
+        customer.achChangeNote = "";
+      } else if (req.body.achChangeDismiss === true) {
+        customer.achChangePending = false;
+        customer.achChangeNote = "";
       }
     }
 

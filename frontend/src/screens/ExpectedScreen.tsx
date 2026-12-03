@@ -68,6 +68,13 @@ function EditShipmentModal({
   const [serviceType, setServiceType] = useState(shipment.serviceType || "drop_and_store");
   const [scheduledAt, setScheduledAt] = useState(toDatetimeLocalValue(shipment.scheduledAt));
   const [notes, setNotes] = useState(shipment.notes || "");
+  const [pickMc, setPickMc] = useState(shipment.pickupAuth?.mcNumber || shipment.scac || "");
+  const [pickDriver, setPickDriver] = useState(shipment.pickupAuth?.driverName || "");
+  const [pickTruck, setPickTruck] = useState(shipment.pickupAuth?.truckNumber || "");
+  const [pickTrailer, setPickTrailer] = useState(shipment.pickupAuth?.trailerNumber || shipment.trailerNumber || "");
+  const [pickPickupNo, setPickPickupNo] = useState(shipment.pickupAuth?.pickupNumber || "");
+  const [pickDriverId, setPickDriverId] = useState(shipment.pickupAuth?.driverIdLast4 || "");
+  const [pickupChangeAck, setPickupChangeAck] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
@@ -85,25 +92,42 @@ function EditShipmentModal({
     setBusy(true);
     setErr("");
     try {
+      const payload: Record<string, unknown> = {
+        carrier,
+        trailerNumber,
+        weightLbs: weightLbs === "" ? null : Number(weightLbs),
+        jobName: poOrJob,
+        serviceType,
+        scheduledAt: scheduledAt || null,
+        notes,
+      };
+      if (shipment.direction === "outbound") {
+        payload.pickupAuth = {
+          mcNumber: pickMc,
+          driverName: pickDriver,
+          truckNumber: pickTruck,
+          trailerNumber: pickTrailer,
+          pickupNumber: pickPickupNo,
+          driverIdLast4: pickDriverId,
+        };
+        if (pickupChangeAck) payload.pickupChangeAcknowledged = true;
+      }
       await api(`/shipments/${shipment._id}`, {
         method: "PATCH",
         token,
-        body: JSON.stringify({
-          carrier,
-          trailerNumber,
-          weightLbs: weightLbs === "" ? null : Number(weightLbs),
-          jobName: poOrJob,
-          serviceType,
-          scheduledAt: scheduledAt || null,
-          notes,
-        }),
+        body: JSON.stringify(payload),
       });
       invalidateApiCache();
       onSaved(
         `${shipment.direction === "inbound" ? "Inbound" : "Outbound"} appointment updated`
       );
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Could not update appointment");
+      const msg = ex instanceof Error ? ex.message : "Could not update appointment";
+      if (/callback|call the customer/i.test(msg) && !pickupChangeAck) {
+        setErr(`${msg} Check the box below after you verify with the customer.`);
+      } else {
+        setErr(msg);
+      }
     } finally {
       setBusy(false);
     }
@@ -173,6 +197,41 @@ function EditShipmentModal({
             <Field label="Notes" hint="Also use this to note a change in expected pallet count.">
               <Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional" />
             </Field>
+            {shipment.direction === "outbound" ? (
+              <>
+                <p className="m-0 text-xs font-medium text-navy">Approved pickup (fraud check)</p>
+                <FormGrid>
+                  <Field label="MC / SCAC">
+                    <Input value={pickMc} onChange={(e) => setPickMc(e.target.value)} />
+                  </Field>
+                  <Field label="Driver">
+                    <Input value={pickDriver} onChange={(e) => setPickDriver(e.target.value)} />
+                  </Field>
+                  <Field label="Driver ID last 4">
+                    <Input value={pickDriverId} onChange={(e) => setPickDriverId(e.target.value)} maxLength={4} />
+                  </Field>
+                  <Field label="Truck #">
+                    <Input value={pickTruck} onChange={(e) => setPickTruck(e.target.value)} />
+                  </Field>
+                  <Field label="Trailer #">
+                    <Input value={pickTrailer} onChange={(e) => setPickTrailer(e.target.value)} />
+                  </Field>
+                  <Field label="Pickup #">
+                    <Input value={pickPickupNo} onChange={(e) => setPickPickupNo(e.target.value)} />
+                  </Field>
+                </FormGrid>
+                {shipment.pickupChangeFlag ? (
+                  <label className="flex items-center gap-2 text-sm text-navy">
+                    <input
+                      type="checkbox"
+                      checked={pickupChangeAck}
+                      onChange={(e) => setPickupChangeAck(e.target.checked)}
+                    />
+                    Customer callback completed — pickup change verified
+                  </label>
+                ) : null}
+              </>
+            ) : null}
             <div className="flex gap-2">
               <Button type="submit" loading={busy}>
                 Save changes
@@ -228,6 +287,11 @@ export default function ExpectedPage() {
   const [poOrJob, setPoOrJob] = useState("");
   const [scheduledAt, setScheduledAt] = useState("");
   const [notes, setNotes] = useState("");
+  const [pickMc, setPickMc] = useState("");
+  const [pickDriver, setPickDriver] = useState("");
+  const [pickTruck, setPickTruck] = useState("");
+  const [pickPickupNo, setPickPickupNo] = useState("");
+  const [pickDriverId, setPickDriverId] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
@@ -266,6 +330,18 @@ export default function ExpectedPage() {
           poOrJob,
           scheduledAt: scheduledAt || undefined,
           notes,
+          ...(direction === "outbound"
+            ? {
+                pickupAuth: {
+                  mcNumber: pickMc,
+                  driverName: pickDriver,
+                  truckNumber: pickTruck,
+                  trailerNumber: trailerNumber,
+                  pickupNumber: pickPickupNo,
+                  driverIdLast4: pickDriverId,
+                },
+              }
+            : {}),
         }),
       });
       setMsg(`Expected ${direction} appointment created`);
@@ -457,6 +533,28 @@ export default function ExpectedPage() {
                 <Input value={notes} onChange={(e) => setNotes(e.target.value)} />
               </Field>
             </FormGrid>
+            {direction === "outbound" ? (
+              <>
+                <p className="m-0 text-xs font-medium text-navy">Approved pickup (optional — enforced on Ship)</p>
+                <FormGrid>
+                  <Field label="MC / SCAC">
+                    <Input value={pickMc} onChange={(e) => setPickMc(e.target.value)} />
+                  </Field>
+                  <Field label="Driver">
+                    <Input value={pickDriver} onChange={(e) => setPickDriver(e.target.value)} />
+                  </Field>
+                  <Field label="Driver ID last 4">
+                    <Input value={pickDriverId} onChange={(e) => setPickDriverId(e.target.value)} maxLength={4} />
+                  </Field>
+                  <Field label="Truck #">
+                    <Input value={pickTruck} onChange={(e) => setPickTruck(e.target.value)} />
+                  </Field>
+                  <Field label="Pickup #">
+                    <Input value={pickPickupNo} onChange={(e) => setPickPickupNo(e.target.value)} />
+                  </Field>
+                </FormGrid>
+              </>
+            ) : null}
             <Button type="submit" loading={busy}>
               Create expected appointment
             </Button>

@@ -68,6 +68,11 @@ export default function PortalProfileScreen() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
+  const [achRouting, setAchRouting] = useState("");
+  const [achAccount, setAchAccount] = useState("");
+  const [achBusy, setAchBusy] = useState(false);
+  const [achMsg, setAchMsg] = useState("");
+  const [achErr, setAchErr] = useState("");
 
   useEffect(() => {
     if (!customer && !user) return;
@@ -90,6 +95,36 @@ export default function PortalProfileScreen() {
   );
   const missing = useMemo(() => missingProfileFields(saved), [saved]);
   const complete = missing.length === 0;
+
+  async function onRequestAchChange(e: FormEvent) {
+    e.preventDefault();
+    if (!token || !user?.customerId) return;
+    const routing = achRouting.trim().slice(-4);
+    const account = achAccount.trim().slice(-4);
+    if (!/^\d{4}$/.test(routing) || !/^\d{4}$/.test(account)) {
+      setAchErr("Enter the last 4 digits of your new routing and account numbers.");
+      return;
+    }
+    setAchBusy(true);
+    setAchErr("");
+    setAchMsg("");
+    try {
+      await api(`/customers/${user.customerId}`, {
+        method: "PATCH",
+        token,
+        body: JSON.stringify({ achRoutingLast4: routing, achAccountLast4: account }),
+      });
+      invalidateApiCache(`/customers/${user.customerId}`);
+      await reload();
+      setAchMsg("ACH change requested — Phoenix will call to verify before it goes on file.");
+      setAchRouting("");
+      setAchAccount("");
+    } catch (ex) {
+      setAchErr(ex instanceof Error ? ex.message : "Could not submit ACH change");
+    } finally {
+      setAchBusy(false);
+    }
+  }
 
   async function onSave(e: FormEvent) {
     e.preventDefault();
@@ -210,6 +245,54 @@ export default function PortalProfileScreen() {
               </div>
             </form>
           )}
+        </CardBody>
+      </Card>
+
+      <Card className="mt-5">
+        <CardBody>
+          <CardTitle>ACH bank change</CardTitle>
+          <p className="mt-1 mb-3 text-xs text-muted">
+            Submit last-4 of the new routing and account only. Phoenix will phone your contact on file
+            before updating billing.
+          </p>
+          {achErr ? <Alert tone="danger">{achErr}</Alert> : null}
+          {achMsg ? <Alert tone="success">{achMsg}</Alert> : null}
+          {customer?.achChangePending ? (
+            <Alert tone="info" className="mb-3">
+              {customer.achChangeNote || "A bank change is pending Phoenix verification."}
+            </Alert>
+          ) : null}
+          {(customer?.achRoutingLast4 || customer?.achAccountLast4) && !customer?.achChangePending ? (
+            <p className="m-0 mb-3 text-sm text-muted">
+              On file: routing ···{customer.achRoutingLast4 || "—"} · account ···
+              {customer.achAccountLast4 || "—"}
+            </p>
+          ) : null}
+          <form onSubmit={onRequestAchChange} className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="New routing (last 4)" required>
+                <Input
+                  required
+                  value={achRouting}
+                  onChange={(e) => setAchRouting(e.target.value.replace(/\D/g, "").slice(-4))}
+                  maxLength={4}
+                  placeholder="1234"
+                />
+              </Field>
+              <Field label="New account (last 4)" required>
+                <Input
+                  required
+                  value={achAccount}
+                  onChange={(e) => setAchAccount(e.target.value.replace(/\D/g, "").slice(-4))}
+                  maxLength={4}
+                  placeholder="5678"
+                />
+              </Field>
+            </div>
+            <Button type="submit" variant="secondary" loading={achBusy}>
+              Request ACH update
+            </Button>
+          </form>
         </CardBody>
       </Card>
     </div>

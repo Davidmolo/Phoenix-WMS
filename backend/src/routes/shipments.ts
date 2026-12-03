@@ -26,6 +26,15 @@ import {
   resolveHoldOverride,
 } from "../services/creditHold";
 import { HoldOverrideLog } from "../models/HoldOverrideLog";
+import { ShipmentReleaseLog } from "../models/ShipmentReleaseLog";
+import { env } from "../config/env";
+import {
+  detectPickupChange,
+  pickupAuthFilled,
+  releaseStaffAllowed,
+  validatePickupMatch,
+  type PickupAuth,
+} from "../services/pickupRelease";
 import shipmentBolRoutes from "./shipmentBol";
 
 const SERVICE_TYPES = ["drop_and_store", "crossdock", "trailer_rework", "pickup"] as const;
@@ -100,6 +109,7 @@ router.post("/expected", requireRole("admin", "staff"), async (req, res, next) =
       poNumber = "",
       jobName = "",
       weightLbs = null,
+      pickupAuth = null,
     } = req.body;
 
     if (!warehouseId || !customerId) {
@@ -118,6 +128,17 @@ router.post("/expected", requireRole("admin", "staff"), async (req, res, next) =
     const refs = splitClientReference(poOrJob || poNumber || jobName);
 
     const planned = Math.max(1, Math.min(200, Number(palletCount) || 1));
+    const authRow =
+      pickupAuth && typeof pickupAuth === "object" && dir === "outbound"
+        ? {
+            mcNumber: String(pickupAuth.mcNumber || carrier || req.body.scac || ""),
+            driverName: String(pickupAuth.driverName || ""),
+            truckNumber: String(pickupAuth.truckNumber || ""),
+            trailerNumber: String(pickupAuth.trailerNumber || trailerNumber || ""),
+            pickupNumber: String(pickupAuth.pickupNumber || ""),
+            driverIdLast4: String(pickupAuth.driverIdLast4 || ""),
+          }
+        : undefined;
     const shipment = await Shipment.create({
       companyId: req.auth!.companyId,
       warehouseId,
@@ -127,6 +148,7 @@ router.post("/expected", requireRole("admin", "staff"), async (req, res, next) =
       status: "expected",
       carrier,
       trailerNumber,
+      scac: String(req.body.scac || pickupAuth?.mcNumber || ""),
       billAsFtl: Boolean(billAsFtl),
       scheduledAt: scheduledAt ? new Date(scheduledAt) : null,
       jobName: refs.jobName,
@@ -135,6 +157,7 @@ router.post("/expected", requireRole("admin", "staff"), async (req, res, next) =
       expectedPalletCount: planned,
       notes: notes || `Expected ${st.replace(/_/g, " ")} · ${planned} pallet(s)`,
       palletIds: [],
+      ...(authRow ? { pickupAuth: authRow } : {}),
     });
 
     res.status(201).json({ shipment });
@@ -248,6 +271,8 @@ router.patch("/:id", requireRole("admin", "staff"), async (req, res, next) => {
       status,
       weightLbs,
       billAsFtl,
+      pickupAuth,
+      pickupChangeAcknowledged,
     } = req.body;
 
     // Cesar: signed BOL is immutable — freight/party fields locked after close (use amendment)
@@ -300,6 +325,47 @@ router.patch("/:id", requireRole("admin", "staff"), async (req, res, next) => {
       shipment.status = status;
       if (status === "completed" && !shipment.completedAt) {
         shipment.completedAt = new Date();
+      }
+    }
+
+    if (pickupAuth !== undefined && shipment.direction === "outbound") {
+      const before = (shipment.pickupAuth || {}) as PickupAuth;
+      const next: PickupAuth = {
+        mcNumber: pickupAuth.mcNumber !== undefined ? String(pickupAuth.mcNumber) : before.mcNumber,
+        driverName:
+          pickupAuth.driverName !== undefined ? String(pickupAuth.driverName) : before.driverName,
+        truckNumber:
+          pickupAuth.truckNumber !== undefined ? String(pickupAuth.truckNumber) : before.truckNumber,
+        trailerNumber:
+          pickupAuth.trailerNumber !== undefined
+            ? String(pickupAuth.trailerNumber)
+            : before.trailerNumber,
+        pickupNumber:
+          pickupAuth.pickupNumber !== undefined ? String(pickupAuth.pickupNumber) : before.pickupNumber,
+        driverIdLast4:
+          pickupAuth.driverIdLast4 !== undefined
+            ? String(pickupAuth.driverIdLast4)
+            : before.driverIdLast4,
+      };
+      const changed = detectPickupChange(before, next);
+      shipment.set("pickupAuth", next);
+      if (changed) {
+        shipment.pickupChangeFlag = true;
+        if (!pickupChangeAcknowledged) {
+          res.status(409).json({
+            error:
+              "Pickup details changed from what the customer approved — call the customer on file, then save again with pickupChangeAcknowledged.",
+            code: "PICKUP_CHANGE_CALLBACK",
+          });
+          return;
+        }
+        shipment.pickupChangeFlag = false;
+      }
+      if (pickupAuth.mcNumber !== undefined && pickupAuth.mcNumber) {
+        shipment.scac = String(pickupAuth.mcNumber);
+      }
+      if (pickupAuth.trailerNumber !== undefined && pickupAuth.trailerNumber) {
+        shipment.trailerNumber = String(pickupAuth.trailerNumber);
       }
     }
 
@@ -826,9 +892,24 @@ router.post("/ship", requireRole("admin", "staff"), async (req, res, next) => {
       weightLbs = null,
       notes = "",
       expectedShipmentId = null,
+      driverName = "",
+      driverIdLast4 = "",
+      truckNumber = "",
+      pickupNumber = "",
+      pickupChangeAcknowledged = false,
     } = req.body;
 
     let palletIds: string[] = Array.isArray(bodyPalletIds) ? [...bodyPalletIds] : [];
+
+    const actorEarly = await User.findById(req.auth!.userId).select("email");
+    const staffEmail = actorEarly?.email || req.auth!.email;
+    if (!releaseStaffAllowed(staffEmail)) {
+      res.status(403).json({
+        error: "Your login is not on the approved release staff list.",
+        code: "RELEASE_STAFF",
+      });
+      return;
+    }
 
     if (lpnId) {
       const lpn = await Lpn.findOne({ _id: lpnId, companyId });
@@ -878,8 +959,41 @@ router.post("/ship", requireRole("admin", "staff"), async (req, res, next) => {
       return;
     }
 
+    let expectedOutbound = null as InstanceType<typeof Shipment> | null;
+    if (expectedShipmentId) {
+      expectedOutbound = await Shipment.findOne({
+        _id: expectedShipmentId,
+        companyId,
+        direction: "outbound",
+      });
+      if (expectedOutbound?.pickupChangeFlag && !pickupChangeAcknowledged) {
+        res.status(409).json({
+          error:
+            "Customer pickup details changed since booking — call the customer on file, then ship again with callback acknowledged.",
+          code: "PICKUP_CHANGE_CALLBACK",
+        });
+        return;
+      }
+      const approved = (expectedOutbound?.pickupAuth || null) as PickupAuth | null;
+      if (env.pickupEnforcementEnabled && pickupAuthFilled(approved)) {
+        const match = validatePickupMatch(approved!, {
+          scac,
+          carrier,
+          trailerNumber,
+          driverName,
+          driverIdLast4,
+          truckNumber,
+          pickupNumber,
+        });
+        if (!match.ok) {
+          res.status(400).json(match);
+          return;
+        }
+      }
+    }
+
     const hold = await customerOutboundHold(String(companyId), String(customerId));
-    const actor = await User.findById(req.auth!.userId).select("email");
+    const actor = actorEarly;
     const override = resolveHoldOverride(hold, {
       lienOverride: req.body.lienOverride === true,
       lienOverrideReason: req.body.lienOverrideReason,
@@ -941,6 +1055,8 @@ router.post("/ship", requireRole("admin", "staff"), async (req, res, next) => {
       weightLbs: totalWeight,
       billAsFtl: Boolean(billAsFtl),
       palletIds: pallets.map((p) => p._id),
+      releasedByEmail: staffEmail || "",
+      releasedByUserId: req.auth!.userId,
       notes: [notes || (lpnId ? `Shipped via LPN ${lpnId}` : ""), lienOverrideNote]
         .filter(Boolean)
         .join("\n"),
@@ -949,6 +1065,8 @@ router.post("/ship", requireRole("admin", "staff"), async (req, res, next) => {
         refInboundBol: inboundRefs.refInboundBol,
         refInboundShipmentIds: inboundRefs.refInboundShipmentIds,
         timeReleased: new Date(),
+        driverName: String(driverName || ""),
+        truckNumber: String(truckNumber || ""),
       },
     });
 
@@ -1063,6 +1181,23 @@ router.post("/ship", requireRole("admin", "staff"), async (req, res, next) => {
     shipment.bol.status = shipment.bol.status === "closed" ? "closed" : "open";
     shipment.bol.timeReleased = shipment.bol.timeReleased || new Date();
     await shipment.save();
+
+    await ShipmentReleaseLog.create({
+      companyId,
+      shipmentId: shipment._id,
+      customerId,
+      userId: req.auth!.userId,
+      userEmail: staffEmail || "",
+      palletCount: pallets.length,
+      carrier,
+      trailerNumber,
+      expectedShipmentId: expectedShipmentId || null,
+      pickupVerified: Boolean(
+        env.pickupEnforcementEnabled &&
+          expectedOutbound &&
+          pickupAuthFilled(expectedOutbound.pickupAuth as PickupAuth)
+      ),
+    });
 
     // Cesar audit: consuming Expected Outbound closes the appointment (like inbound receive)
     if (expectedShipmentId) {

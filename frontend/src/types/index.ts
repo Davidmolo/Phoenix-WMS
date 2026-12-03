@@ -55,6 +55,19 @@ export type Customer = {
   testAccount?: boolean;
   creditPath?: "none" | "path_a" | "path_b";
   creditLimit?: number | null;
+  achRoutingLast4?: string;
+  achAccountLast4?: string;
+  achChangePending?: boolean;
+  achChangeNote?: string;
+};
+
+export type PickupAuth = {
+  mcNumber?: string;
+  driverName?: string;
+  truckNumber?: string;
+  trailerNumber?: string;
+  pickupNumber?: string;
+  driverIdLast4?: string;
 };
 
 export type PalletLocation = {
@@ -107,6 +120,7 @@ export type WhRequest = {
   palletIds?: Array<string | { _id: string; externalId?: string }>;
   dateRequested: string;
   customerId?: string | { _id: string; name?: string; billingMethod?: string };
+  pickupAuth?: PickupAuth;
 };
 
 export type Invoice = {
@@ -156,6 +170,8 @@ export type DashboardKpis = {
   revenueMtd?: number;
   /** Same total for the prior calendar month. */
   revenueLastMonth?: number;
+  /** Open AR invoices 30+ days (staff dashboard). */
+  arOver30Count?: number;
 };
 
 export type Location = {
@@ -238,6 +254,8 @@ export type Shipment = {
   poNumber?: string;
   /** Planned count on expected appointments (Booking → Expected → ops). */
   expectedPalletCount?: number | null;
+  pickupAuth?: PickupAuth;
+  pickupChangeFlag?: boolean;
   bol?: ShipmentBol;
 };
 

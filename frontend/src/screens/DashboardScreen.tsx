@@ -117,6 +117,15 @@ export default function DashboardPage() {
                 loading={loading}
                 icon={<FileText className="h-5 w-5" />}
               />
+              {(kpis?.arOver30Count ?? 0) > 0 ? (
+                <KpiCard
+                  label="AR 30+ days"
+                  value={kpis?.arOver30Count}
+                  loading={loading}
+                  icon={<TrendingUp className="h-5 w-5" />}
+                  onClick={() => navigate("/billing")}
+                />
+              ) : null}
               <KpiCard
                 label="Open slots"
                 value={kpis?.locationsAvailable}

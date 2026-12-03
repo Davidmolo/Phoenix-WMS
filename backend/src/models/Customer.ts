@@ -107,6 +107,11 @@ const customerSchema = new Schema(
     creditAlert80SentAt: { type: Date, default: null },
     /** Last freight hold email (100% credit or past due) — dedupe in creditHold. */
     freightHoldAlertSentAt: { type: Date, default: null },
+    /** Phase 2 — ACH change needs staff phone confirm before save. */
+    achRoutingLast4: { type: String, default: "" },
+    achAccountLast4: { type: String, default: "" },
+    achChangePending: { type: Boolean, default: false },
+    achChangeNote: { type: String, default: "" },
   },
   { timestamps: true }
 );

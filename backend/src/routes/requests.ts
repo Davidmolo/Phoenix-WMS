@@ -7,6 +7,19 @@ import { paginationMeta, parsePagination } from "../utils/pagination";
 
 const router = Router();
 
+function normalizePickupAuth(raw: unknown) {
+  if (!raw || typeof raw !== "object") return null;
+  const p = raw as Record<string, unknown>;
+  return {
+    mcNumber: String(p.mcNumber || "").trim(),
+    driverName: String(p.driverName || "").trim(),
+    truckNumber: String(p.truckNumber || "").trim(),
+    trailerNumber: String(p.trailerNumber || "").trim(),
+    pickupNumber: String(p.pickupNumber || "").trim(),
+    driverIdLast4: String(p.driverIdLast4 || "").trim().slice(-4),
+  };
+}
+
 router.use(requireAuth);
 
 router.get("/", async (req, res, next) => {
@@ -73,6 +86,9 @@ router.post("/", async (req, res, next) => {
         ? Number(weightRaw)
         : null;
     const dateNeeded = req.body.dateNeeded || req.body.scheduledDate;
+    const reqType = String(req.body.type || "Inbound");
+    const pickupAuth =
+      reqType === "Outbound" ? normalizePickupAuth(req.body.pickupAuth) : null;
     const request = await WhRequest.create({
       ...req.body,
       companyId: req.auth!.companyId,
@@ -85,6 +101,7 @@ router.post("/", async (req, res, next) => {
       palletCount: palletIds.length > 0 ? palletIds.length : req.body.palletCount || req.body.qty,
       scheduledDate: dateNeeded ? new Date(dateNeeded) : null,
       dateRequested: new Date(),
+      ...(pickupAuth ? { pickupAuth } : {}),
     });
     const populated = await WhRequest.findById(request._id).populate(
       "customerId",
@@ -173,11 +190,16 @@ router.patch("/:id", requireRole("admin", "staff"), async (req, res, next) => {
         });
         if (!already) {
           const planned = Math.max(1, Number(existing.palletCount || existing.qty) || 1);
+          const auth =
+            direction === "outbound" && existing.pickupAuth
+              ? normalizePickupAuth(existing.pickupAuth) || null
+              : null;
           expectedShipment = await Shipment.create({
             companyId,
             warehouseId: warehouse._id,
             customerId: existing.customerId,
             direction,
+            serviceType: direction === "outbound" ? "pickup" : "drop_and_store",
             status: "expected",
             requestId: existing._id,
             scheduledAt: existing.scheduledDate || null,
@@ -186,6 +208,10 @@ router.patch("/:id", requireRole("admin", "staff"), async (req, res, next) => {
             expectedPalletCount: planned,
             weightLbs: existing.weightLbs ?? null,
             palletIds: direction === "outbound" ? existing.palletIds || [] : [],
+            carrier: auth?.mcNumber || "",
+            scac: auth?.mcNumber || "",
+            trailerNumber: auth?.trailerNumber || "",
+            ...(auth ? { pickupAuth: auth } : {}),
             notes: [
               `From portal request ${existing.type}`,
               poJob ? `PO/Job: ${poJob}` : null,

@@ -16,9 +16,30 @@ async function main() {
   fs.mkdirSync(uploadsRoot, { recursive: true });
 
   const app = express();
+  if (env.nodeEnv === "production" && env.jwtSecret === "dev-secret") {
+    console.warn("[security] JWT_SECRET is still the dev placeholder — set a long random value in production.");
+  }
+  const corsOrigins = [...new Set([env.corsOrigin, env.appUrl].map((s) => s.replace(/\/$/, "")))].filter(
+    Boolean
+  );
   app.use(
     cors({
-      origin: true,
+      origin(origin, cb) {
+        if (!origin) {
+          cb(null, true);
+          return;
+        }
+        if (env.nodeEnv !== "production") {
+          cb(null, true);
+          return;
+        }
+        const normalized = origin.replace(/\/$/, "");
+        if (corsOrigins.includes(normalized)) {
+          cb(null, true);
+          return;
+        }
+        cb(new Error("Not allowed by CORS"));
+      },
       credentials: true,
     })
   );
