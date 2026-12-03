@@ -60,6 +60,8 @@ export const env = {
   /** NMI public tokenization key. Safe to send to the browser. */
   nmiTokenizationKey: process.env.NMI_TOKENIZATION_KEY || "",
   nmiApiBase: process.env.NMI_API_BASE || "https://sandbox.nmi.com/api/v5",
+  /** US Card / gateway Payment API (transact.php). Set locally to test; leave unset on prod until chosen. */
+  nmiChargeUrl: process.env.NMI_CHARGE_URL || "",
   /** Emails allowed to override freight holds (Cesar-only). */
   holdOverrideEmails: String(
     process.env.HOLD_OVERRIDE_EMAILS ||

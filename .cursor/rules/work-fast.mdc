@@ -1,0 +1,11 @@
+---
+description: Keep turns short and ship the asked change without a long investigation
+alwaysApply: true
+---
+
+# Work fast
+
+- Start the change in the first step. Do not spend the turn mapping the whole repo.
+- Touch only the files the request needs. Skip extra refactors, audits, and typecheck runs unless a change can break the build.
+- Answer in a short summary: what changed, and anything Cesar still has to do outside the code.
+- If the request is a meeting note, implement the action items assigned to the developer. Leave QuickBooks admin steps and “send a spec” items as a one-line note.

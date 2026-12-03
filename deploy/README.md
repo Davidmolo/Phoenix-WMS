@@ -22,6 +22,18 @@ App root on the server is under `/var/www/phoenix-wms`. Exact ports and nginx co
 4. Configure nginx + TLS for the public hostname.
 5. Start `phoenix-wms-api` and `phoenix-wms-web` with PM2.
 
+## Server config (what devs change without a code deploy)
+
+**GitHub Actions never overwrites `backend/.env`.** Rsync explicitly excludes it (`deploy.yml`).
+
+After changing production settings:
+
+1. SSH to the server and edit `/var/www/phoenix-wms/backend/.env`.
+2. Restart only Phoenix API: `cd /var/www/phoenix-wms && pm2 reload phoenix-wms-api --update-env`.
+3. Keep secrets out of git — use `backend/.env.example` for variable **names** only.
+
+Typical dev-owned knobs: `NMI_*`, `HOLD_OVERRIDE_EMAILS`, `CREDIT_ALERT_EMAILS`, `QUICKBOOKS_*`, feature flags, cron strings, `PUBLIC_BOOKING_ENABLED`.
+
 ## CI / GitHub Actions
 
 Workflow: `.github/workflows/deploy.yml`

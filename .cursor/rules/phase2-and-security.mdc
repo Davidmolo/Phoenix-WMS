@@ -1,0 +1,17 @@
+---
+description: Phase 2 scope includes David fraud controls plus security hardening bundle
+alwaysApply: false
+---
+
+# Phase 2 + security (do together)
+
+When the user starts **Phase 2** (David fraud / pickup release), also ship this **security hardening** bundle in the same phase (not deferred):
+
+1. **JWT** — Confirm prod `JWT_SECRET` is long/random (not dev placeholder); document rotation if needed.
+2. **CORS** — Tighten to `APP_URL` / known origins if API is same-site only.
+3. **Rate limiting** — `POST /api/auth/login` and public booking inquiry endpoints.
+4. **nginx headers** — HSTS + sensible baseline CSP (update `deploy/nginx.phoenix-wms.conf`).
+5. **Phase 2 fraud (WMS)** — Approved pickup match, driver ID, change flag + callback, bank-change confirm, counts/signatures, **approved-staff** releases, 30-day unpaid flag.
+6. **ACH pending** — Auto `paymentSettlement` pending/cleared (+ re-hold on return) when NMI/Paya webhooks are available.
+
+Phase 2 fraud items are in the credit-thread email; cameras and attorney disposal stay out of scope.

@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { requireAuth } from "../middleware/auth";
 import { env } from "../config/env";
-import { chargePaymentToken, nmiReady } from "../services/nmi";
+import { chargePaymentToken, nmiReady, nmiSandboxUi } from "../services/nmi";
 import { Invoice } from "../models/Invoice";
 import { Booking } from "../models/Booking";
 import { Customer } from "../models/Customer";
@@ -61,7 +61,8 @@ router.get("/config", (_req, res) => {
   res.json({
     ready: nmiReady(),
     tokenizationKey: env.nmiTokenizationKey || "",
-    sandbox: env.nmiApiBase.includes("sandbox"),
+    sandbox: nmiSandboxUi(),
+    chargeMode: env.nmiChargeUrl ? "transact" : "v5",
   });
 });
 

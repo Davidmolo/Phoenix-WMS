@@ -4,6 +4,7 @@ dist/
 .env
 .env.*
 !.env.example
+deploy/.phoenix-nmi-env.local.txt
 *.log
 .DS_Store
 coverage/
