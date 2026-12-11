@@ -29,6 +29,8 @@ module.exports = {
       args: "start -p 3030 -H 127.0.0.1",
       instances: 1,
       exec_mode: "fork",
+      /** Safety net if the Next event loop wedges again */
+      cron_restart: "0 5 * * *",
       env: {
         NODE_ENV: "production",
         PORT: "3030",
