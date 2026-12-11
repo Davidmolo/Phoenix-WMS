@@ -29,15 +29,13 @@ module.exports = {
       args: "start -p 3030 -H 127.0.0.1",
       instances: 1,
       exec_mode: "fork",
-      /** Safety net if the Next event loop wedges again */
-      cron_restart: "0 5 * * *",
       env: {
         NODE_ENV: "production",
         PORT: "3030",
         HOSTNAME: "127.0.0.1",
-        API_PROXY_ORIGIN: "http://127.0.0.1:4020",
+        NODE_OPTIONS: "--max-old-space-size=768",
       },
-      max_memory_restart: "512M",
+      max_memory_restart: "900M",
       time: true,
       error_file: "/var/www/phoenix-wms/logs/web-error.log",
       out_file: "/var/www/phoenix-wms/logs/web-out.log",
