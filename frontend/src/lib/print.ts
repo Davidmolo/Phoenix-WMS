@@ -1,11 +1,20 @@
+type PrintOpts = {
+  /** 4×6″ barcode labels (Zebra ZQ630, etc.) — uses @page size 4in×6in, not letter. */
+  palletLabel?: boolean;
+};
+
 /** Soft-print helper: only the open .print-sheet / label overlay is laid out. */
-export function printDocument() {
+export function printDocument(opts?: PrintOpts) {
   if (typeof window === "undefined" || typeof document === "undefined") return;
 
   const root = document.documentElement;
   const body = document.body;
   root.classList.add("printing");
   body.classList.add("printing");
+  if (opts?.palletLabel) {
+    root.classList.add("printing-pallet-label");
+    body.classList.add("printing-pallet-label");
+  }
 
   let cleaned = false;
   const cleanup = () => {
@@ -13,6 +22,8 @@ export function printDocument() {
     cleaned = true;
     root.classList.remove("printing");
     body.classList.remove("printing");
+    root.classList.remove("printing-pallet-label");
+    body.classList.remove("printing-pallet-label");
     window.removeEventListener("afterprint", cleanup);
   };
 

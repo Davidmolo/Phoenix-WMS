@@ -266,6 +266,12 @@ textarea {
     size: letter portrait;
   }
 
+  /* Zebra ZQ630 / 4″×6″ thermal — one label per sheet when printing barcodes. */
+  @page pallet-label {
+    size: 4in 6in;
+    margin: 0.1in;
+  }
+
   html,
 body {
     margin: 0 !important;
@@ -462,8 +468,53 @@ body {
     margin: 0 0 6px !important;
   }
 
-  /* Same 4×6-ish label card everywhere (Operations / Inventory / Shipment detail). */
-  html.printing body .pallet-label-sheet {
+  html.printing-pallet-label body .pallet-label-sheet {
+    page: pallet-label;
+    box-sizing: border-box !important;
+    box-shadow: none !important;
+    border: 2px solid #000 !important;
+    border-radius: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-height: 5.75in !important;
+    padding: 0.12in !important;
+    margin: 0 !important;
+    font-size: 13px !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
+
+  html.printing-pallet-label body .pallet-label-sheet .label-brand {
+    font-size: 11pt !important;
+    margin-bottom: 0.08in !important;
+  }
+
+  html.printing-pallet-label body .pallet-label-sheet .label-barcode {
+    height: 1.35in !important;
+    max-height: 1.35in !important;
+  }
+
+  html.printing-pallet-label body .pallet-label-sheet .label-id {
+    font-size: 22pt !important;
+    margin-bottom: 0.1in !important;
+  }
+
+  html.printing-pallet-label body .pallet-label-sheet .label-loc {
+    font-size: 26pt !important;
+  }
+
+  html.printing-pallet-label body .pallet-label-sheet .label-details {
+    font-size: 11pt !important;
+  }
+
+  html.printing-pallet-label body .pallet-label-sheet .label-hint {
+    font-size: 8pt !important;
+  }
+
+  /* Letter-size prints (pick list, billing) keep compact preview width if ever shared. */
+  html.printing:not(.printing-pallet-label) body .pallet-label-sheet {
     box-shadow: none !important;
     border: 2px solid #000 !important;
     border-radius: 0 !important;
@@ -474,8 +525,6 @@ body {
     margin: 0 auto !important;
     page-break-inside: avoid !important;
     break-inside: avoid !important;
-    page-break-after: auto !important;
-    break-after: auto !important;
   }
 
   /* One label per page — never after the last (avoids blank 3rd page for 2 labels). */

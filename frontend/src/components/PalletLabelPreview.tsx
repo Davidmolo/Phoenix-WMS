@@ -97,9 +97,9 @@ function LabelFace({
         JsBarcode(svgRef.current, label.barcode, {
           format: "CODE128",
           displayValue: false,
-          height: 56,
-          margin: 0,
-          width: 2,
+          height: 118,
+          margin: 4,
+          width: 3.2,
         });
       } catch {
         /* barcode optional — readable ID still prints */
@@ -126,11 +126,11 @@ function LabelFace({
 
   return (
     <>
-      <div className="mb-2 text-center text-[11px] font-bold tracking-[0.06em] text-navy uppercase">
+      <div className="label-brand mb-2 text-center text-[13px] font-bold tracking-[0.06em] text-navy uppercase">
         {companyName}
       </div>
-      <svg ref={svgRef} className="mx-auto mb-1 block w-full" />
-      <div className="mb-3 text-center font-mono text-xl font-extrabold tracking-wide">
+      <svg ref={svgRef} className="label-barcode mx-auto mb-2 block w-full max-w-full" />
+      <div className="label-id mb-3 text-center font-mono text-2xl font-extrabold tracking-wide">
         {label.displayId}
       </div>
       {label.isSecondary ? (
@@ -139,36 +139,36 @@ function LabelFace({
         </div>
       ) : null}
       <div className="mb-3 rounded border-2 border-black px-2 py-2 text-center">
-        <div className="text-[8.5px] tracking-wide text-muted uppercase">
+        <div className="label-hint text-[8.5px] tracking-wide text-muted uppercase">
           {pallet.status === "shipped" ? "Last storage location" : "Storage location"}
         </div>
-        <div className="font-mono text-2xl font-extrabold tracking-wide">
+        <div className="label-loc font-mono text-3xl font-extrabold leading-tight tracking-wide">
           {loc === "—" && pallet.status === "shipped" ? "Released" : loc}
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-black pt-2 text-[12px]">
+      <div className="label-details grid grid-cols-2 gap-x-3 gap-y-2 border-t border-black pt-2 text-[13px]">
         <div className="col-span-2">
-          <div className="text-[8.5px] tracking-wide text-muted uppercase">Description</div>
+          <div className="label-hint text-[8.5px] tracking-wide text-muted uppercase">Description</div>
           <div className="font-bold">{pallet.description || "—"}</div>
         </div>
         <div>
-          <div className="text-[8.5px] tracking-wide text-muted uppercase">PO / Job</div>
+          <div className="label-hint text-[8.5px] tracking-wide text-muted uppercase">PO / Job</div>
           <div className="font-bold">{poJob}</div>
         </div>
         <div>
-          <div className="text-[8.5px] tracking-wide text-muted uppercase">Status</div>
+          <div className="label-hint text-[8.5px] tracking-wide text-muted uppercase">Status</div>
           <div className="font-bold">{statusDisplay(pallet.status)}</div>
         </div>
         <div>
-          <div className="text-[8.5px] tracking-wide text-muted uppercase">Footprint</div>
+          <div className="label-hint text-[8.5px] tracking-wide text-muted uppercase">Footprint</div>
           <div className="font-bold">{dims}</div>
         </div>
         <div>
-          <div className="text-[8.5px] tracking-wide text-muted uppercase">Square feet</div>
+          <div className="label-hint text-[8.5px] tracking-wide text-muted uppercase">Square feet</div>
           <div className="font-bold">{sqft}</div>
         </div>
         <div>
-          <div className="text-[8.5px] tracking-wide text-muted uppercase">Weight</div>
+          <div className="label-hint text-[8.5px] tracking-wide text-muted uppercase">Weight</div>
           <div className="font-bold">{weight}</div>
         </div>
       </div>
@@ -223,7 +223,7 @@ export function PalletLabelPreview({
       clearTimeout(fallbackTimerRef.current);
       fallbackTimerRef.current = null;
     }
-    printDocument();
+    printDocument({ palletLabel: true });
   }
 
   function handleAllLabelReady() {
@@ -273,7 +273,7 @@ export function PalletLabelPreview({
           <button
             type="button"
             className="rounded-md bg-white px-3 py-1.5 text-xs font-semibold text-navy"
-            onClick={() => printDocument()}
+            onClick={() => printDocument({ palletLabel: true })}
           >
             Print label
           </button>
@@ -316,12 +316,16 @@ export function PalletLabelPreview({
             ))}
           </div>
         ) : null}
+        <p className="text-[11px] leading-snug text-white/75">
+          Zebra / 4×6″: in the print dialog choose paper <strong>4×6</strong>, scale{" "}
+          <strong>100%</strong> (not “fit to page”), margins <strong>none/minimum</strong>.
+        </p>
       </div>
 
       <div className="flex flex-1 items-start justify-center overflow-auto p-6">
         <div
           className={cn(
-            "pallet-label-sheet w-full max-w-[360px] rounded-lg border-2 border-black bg-white p-4 shadow-lg",
+            "pallet-label-sheet box-border w-[4in] min-h-[6in] max-w-[4in] rounded-lg border-2 border-black bg-white p-3 shadow-lg",
             // Hide the single-label preview from the print job while a batch print is in flight —
             // only the hidden print-only stack below should print.
             printAllMode && "no-print"
@@ -336,7 +340,7 @@ export function PalletLabelPreview({
           {labels.map((l) => (
             <div
               key={l.key}
-              className="pallet-label-sheet mx-auto w-full max-w-[360px] rounded-lg border-2 border-black bg-white p-4"
+              className="pallet-label-sheet box-border mx-auto w-[4in] min-h-[6in] max-w-[4in] rounded-lg border-2 border-black bg-white p-3"
             >
               <LabelFace label={l} companyName={companyName} onReady={handleAllLabelReady} />
             </div>
