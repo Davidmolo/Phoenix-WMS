@@ -78,7 +78,9 @@ export async function chargePaymentToken(amount: number, paymentToken: string) {
   }
   const dollars = Math.round(amount * 100) / 100;
   if (!Number.isFinite(dollars) || dollars < 1) {
-    throw new Error("Amount must be at least $1.00. A sandbox charge under $1.00 is declined on purpose.");
+    throw new Error(
+      "Amount must be at least $1.00 to pay by card in the portal."
+    );
   }
   if (env.nmiChargeUrl) {
     return chargeTransact(dollars, paymentToken);
