@@ -105,6 +105,7 @@ export default function BillingPage() {
   const [editInv, setEditInv] = useState<InvoiceRow | null>(null);
   const [viewInv, setViewInv] = useState<InvoiceRow | null>(null);
   const [payItems, setPayItems] = useState<{ id: string; amount: number }[]>([]);
+  const [portalCardFeePct, setPortalCardFeePct] = useState(3.5);
   const payBoxRef = useRef<HTMLDivElement>(null);
   const [editStatus, setEditStatus] = useState("unpaid");
   const [editTotal, setEditTotal] = useState("");
@@ -614,6 +615,29 @@ export default function BillingPage() {
     payBoxRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [payItems]);
 
+  useEffect(() => {
+    if (isStaff || !token) return;
+    void api<{ portalCardProcessingFeePct?: number }>("/payments/config", { token })
+      .then((cfg) => {
+        const pct = Number(cfg.portalCardProcessingFeePct);
+        if (Number.isFinite(pct) && pct >= 0) setPortalCardFeePct(pct);
+      })
+      .catch(() => undefined);
+  }, [isStaff, token]);
+
+  const payInvoiceSubtotal = useMemo(
+    () => payItems.reduce((sum, row) => sum + row.amount, 0),
+    [payItems]
+  );
+  const payCardFee = useMemo(
+    () => Math.round(payInvoiceSubtotal * portalCardFeePct) / 100,
+    [payInvoiceSubtotal, portalCardFeePct]
+  );
+  const payTotalCharged = useMemo(
+    () => Math.round((payInvoiceSubtotal + payCardFee) * 100) / 100,
+    [payInvoiceSubtotal, payCardFee]
+  );
+
   function clearFilters() {
     setFromDate("");
     setToDate("");
@@ -869,7 +893,7 @@ export default function BillingPage() {
         <Card className="mb-4">
           <CardBody>
             <NmiPayBox
-              amount={payItems.reduce((sum, row) => sum + row.amount, 0)}
+              amount={payTotalCharged}
               invoiceIds={payItems.map((row) => row.id)}
               rows={[
                 {
@@ -877,12 +901,20 @@ export default function BillingPage() {
                   value: "Paid in full",
                 },
                 {
-                  label: "Due today",
-                  value: money(payItems.reduce((sum, row) => sum + row.amount, 0)),
+                  label: "Invoice balance",
+                  value: money(payInvoiceSubtotal),
+                },
+                {
+                  label: `Card processing (${portalCardFeePct}%)`,
+                  value: money(payCardFee),
+                },
+                {
+                  label: "Total charged",
+                  value: money(payTotalCharged),
                   emphasize: true,
                 },
               ]}
-              note="This charges the balance of the invoice you chose. If more than one is checked, they are paid together. Nothing else is added on this page."
+              note={`A ${portalCardFeePct}% processing fee is added on top of the invoice balance (covers card cost). Invoices are closed for the balance only.`}
               onPaid={(message) => {
                 setEditMsg(message);
                 setPayItems([]);

@@ -57,13 +57,23 @@ export async function quoteBooking(companyId: string, customerId: string | null,
   };
 }
 
-router.get("/config", (_req, res) => {
-  res.json({
-    ready: nmiReady(),
-    tokenizationKey: env.nmiTokenizationKey || "",
-    sandbox: nmiSandboxUi(),
-    chargeMode: env.nmiChargeUrl ? "transact" : "v5",
-  });
+router.get("/config", async (req, res, next) => {
+  try {
+    const fees = await loadCompanyFees(req.auth!.companyId);
+    const portalCardProcessingFeePct = Math.max(
+      0,
+      Number(fees.portalCardProcessingFeePct ?? 3.5) || 0
+    );
+    res.json({
+      ready: nmiReady(),
+      tokenizationKey: env.nmiTokenizationKey || "",
+      sandbox: nmiSandboxUi(),
+      chargeMode: env.nmiChargeUrl ? "transact" : "v5",
+      portalCardProcessingFeePct,
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
 router.get("/booking-quote", async (req, res, next) => {
@@ -296,11 +306,20 @@ router.post("/invoices", async (req, res, next) => {
       res.status(400).json({ error: "One or more invoices cannot be paid." });
       return;
     }
-    const amount = money(
+    const fees = await loadCompanyFees(req.auth!.companyId);
+    const pct = Math.max(0, Number(fees.portalCardProcessingFeePct ?? 3.5) || 0);
+    const invoiceSubtotal = money(
       invoices.reduce((sum, inv) => sum + Number(inv.balanceDue != null ? inv.balanceDue : inv.total), 0)
     );
+    const processingFee = money((invoiceSubtotal * pct) / 100);
+    const amount = money(invoiceSubtotal + processingFee);
     const charged = await chargePaymentToken(amount, token);
-    const note = `Paid $${charged.amount.toFixed(2)} via NMI ${charged.transactionId}`;
+    const note = [
+      `Paid $${charged.amount.toFixed(2)} via NMI ${charged.transactionId}`,
+      processingFee > 0
+        ? `Invoice balance $${invoiceSubtotal.toFixed(2)} + ${pct}% card fee $${processingFee.toFixed(2)}`
+        : `Invoice balance $${invoiceSubtotal.toFixed(2)}`,
+    ].join(" · ");
     for (const invoice of invoices) {
       invoice.status = "paid";
       invoice.balanceDue = 0;
@@ -318,6 +337,8 @@ router.post("/invoices", async (req, res, next) => {
       ok: true,
       transactionId: charged.transactionId,
       amount: charged.amount,
+      invoiceSubtotal,
+      processingFee,
       invoiceIds: invoices.map((inv) => String(inv._id)),
     });
   } catch (err) {

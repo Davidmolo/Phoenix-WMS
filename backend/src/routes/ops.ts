@@ -315,6 +315,7 @@ router.patch("/invoices/:id", requireRole("admin"), async (req, res, next) => {
 
     const balanceBeforeEdit = invoice.balanceDue;
     const statusBeforeEdit = invoice.status;
+    const totalBeforeEdit = invoice.total;
 
     const {
       status,
@@ -419,6 +420,7 @@ router.patch("/invoices/:id", requireRole("admin"), async (req, res, next) => {
     void afterInvoiceArChange(String(invoice._id), {
       balanceBefore: balanceBeforeEdit,
       statusBefore: statusBeforeEdit,
+      totalBefore: totalBeforeEdit,
     }).catch((err) => console.error("[late-fees]", err instanceof Error ? err.message : err));
 
     // Cesar: WMS edit → QuickBooks (amount / due / notes; paid → Payment; void → void)

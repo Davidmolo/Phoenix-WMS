@@ -618,6 +618,7 @@ export async function syncInvoicesFromQuickBooks(companyId: string) {
       const wmsOwned = Boolean(existing.wmsJobKey);
       const balanceBefore = existing.balanceDue;
       const statusBefore = existing.status;
+      const totalBefore = existing.total;
       if (wmsOwned) {
         existing.status = status;
         existing.balanceDue = balanceDue;
@@ -651,9 +652,11 @@ export async function syncInvoicesFromQuickBooks(companyId: string) {
           statusAfter: status,
           source: "sync",
         });
-        void afterInvoiceArChange(String(existing._id), { balanceBefore, statusBefore }).catch(
-          (err) => console.error("[late-fees]", err instanceof Error ? err.message : err)
-        );
+        void afterInvoiceArChange(String(existing._id), {
+          balanceBefore,
+          statusBefore,
+          totalBefore,
+        }).catch((err) => console.error("[late-fees]", err instanceof Error ? err.message : err));
       }
       updated += 1;
       continue;
@@ -974,6 +977,7 @@ export async function syncInvoiceByQuickBooksId(companyId: string, qbInvoiceId: 
     const wmsOwned = Boolean(existing.wmsJobKey);
     const balanceBefore = existing.balanceDue;
     const statusBefore = existing.status;
+    const totalBefore = existing.total;
     if (wmsOwned) {
       existing.status = status;
       existing.balanceDue = balanceDue;
@@ -1000,9 +1004,11 @@ export async function syncInvoiceByQuickBooksId(companyId: string, qbInvoiceId: 
         statusAfter: status,
         source: "sync",
       });
-      void afterInvoiceArChange(String(existing._id), { balanceBefore, statusBefore }).catch(
-        (err) => console.error("[late-fees]", err instanceof Error ? err.message : err)
-      );
+      void afterInvoiceArChange(String(existing._id), {
+        balanceBefore,
+        statusBefore,
+        totalBefore,
+      }).catch((err) => console.error("[late-fees]", err instanceof Error ? err.message : err));
     }
     return { invoice: existing, updated: true as const };
   }

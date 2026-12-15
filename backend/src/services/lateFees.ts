@@ -113,11 +113,16 @@ export async function maybeApplyPastDueLateFee(invoiceId: string) {
 export async function maybeApplyReturnedPaymentFee(
   invoiceId: string,
   balanceBefore: number | null | undefined,
-  statusBefore: string | undefined
+  statusBefore: string | undefined,
+  totalBefore?: number | null
 ) {
   if (statusBefore !== "paid") return;
   const invoice = await Invoice.findById(invoiceId);
   if (!invoice) return;
+  const totalNow = Number(invoice.total) || 0;
+  const totalWas = totalBefore == null ? totalNow : Number(totalBefore) || 0;
+  /** QB invoice edits that add lines are not returned payments. */
+  if (Math.abs(totalNow - totalWas) > 0.01) return;
   const after = owed(invoice);
   const before = balanceBefore == null ? 0 : Number(balanceBefore) || 0;
   if (!(after > 0.01) || before > 0.01) return;
@@ -134,9 +139,14 @@ export async function maybeApplyReturnedPaymentFee(
 
 export async function afterInvoiceArChange(
   invoiceId: string,
-  ctx: { balanceBefore?: number | null; statusBefore?: string }
+  ctx: { balanceBefore?: number | null; statusBefore?: string; totalBefore?: number | null }
 ) {
-  await maybeApplyReturnedPaymentFee(invoiceId, ctx.balanceBefore, ctx.statusBefore);
+  await maybeApplyReturnedPaymentFee(
+    invoiceId,
+    ctx.balanceBefore,
+    ctx.statusBefore,
+    ctx.totalBefore
+  );
   await maybeApplyPastDueLateFee(invoiceId);
 }
 

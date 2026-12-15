@@ -25,6 +25,8 @@ export const DEFAULT_FEE_SCHEDULE = {
   sortRelabelPerCase: 2,
   afterHoursSurchargePct: 35,
   bookingDepositPct: 50,
+  /** Portal card payments — pass through processor cost (3.5% min). */
+  portalCardProcessingFeePct: 3.5,
   noShowFee: 100,
   detentionPerHour: 90,
   detentionFreeHours: 2,
