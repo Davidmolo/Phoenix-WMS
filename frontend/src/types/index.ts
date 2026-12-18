@@ -281,6 +281,7 @@ export type Quote = {
   lines: QuoteLine[];
   total: number;
   invoiceId?: string | null;
+  expectedShipmentId?: string | null;
   createdAt?: string;
 };
 

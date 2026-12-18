@@ -4,6 +4,8 @@ import { Quote } from "../models/Quote";
 import { Customer } from "../models/Customer";
 import { Invoice } from "../models/Invoice";
 import { Company } from "../models/Company";
+import { Shipment } from "../models/Shipment";
+import { Warehouse } from "../models/Warehouse";
 import { loadCompanyFees } from "../services/customerFees";
 import { issuePortalInvite } from "../services/portalInvite";
 import { sendQuoteEmail } from "../services/mail";
@@ -444,6 +446,85 @@ router.post("/:id/invoice", async (req, res, next) => {
     await quote.save();
     const saved = await Quote.findById(quote._id).populate("customerId", "name email");
     res.json({ quote: saved, invoice });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const STORAGE_KEYS = new Set([
+  "floorStoragePerPalletMo",
+  "rackStoragePerPalletMo",
+  "inOutHandlingPerPallet",
+  "parcelStoragePerBoxDay",
+  "parcelReceivePerBox",
+  "parcelOutboundPerBox",
+  "parcelOversizePerPalletDay",
+]);
+
+function expectedFromQuote(lines: Array<{ billingType?: string; rateKey?: string; qty?: number }>) {
+  const paid = lines.filter((line) => Number(line.qty) > 0);
+  const types = new Set(paid.map((line) => line.billingType));
+  const storageOnly = paid.length > 0 && paid.every((line) => STORAGE_KEYS.has(String(line.rateKey || "")));
+  const serviceType = storageOnly
+    ? "drop_and_store"
+    : types.has("rework") && !types.has("crossdock")
+      ? "trailer_rework"
+      : "crossdock";
+  const palletCount = Math.max(1, ...paid.map((line) => Number(line.qty) || 1));
+  return { serviceType, palletCount: Math.min(200, palletCount), direction: "inbound" as const };
+}
+
+async function createExpectedForQuote(quote: InstanceType<typeof Quote>) {
+  if (!quote.customerId || quote.expectedShipmentId || quote.status !== "accepted") return null;
+  const warehouse = await Warehouse.findOne({ companyId: quote.companyId, active: true }).sort({ name: 1 });
+  if (!warehouse) return null;
+  const plan = expectedFromQuote(quote.lines);
+  const shipment = await Shipment.create({
+    companyId: quote.companyId,
+    warehouseId: warehouse._id,
+    customerId: quote.customerId,
+    direction: plan.direction,
+    serviceType: plan.serviceType,
+    status: "expected",
+    expectedPalletCount: plan.palletCount,
+    jobName: quote.number,
+    poNumber: quote.number,
+    notes: `From estimate ${quote.number} · ${plan.palletCount} pallet(s)`,
+    palletIds: [],
+  });
+  quote.expectedShipmentId = shipment._id;
+  await quote.save();
+  return shipment;
+}
+
+router.post("/:id/expected", async (req, res, next) => {
+  try {
+    const companyId = req.auth!.companyId;
+    const quote = await Quote.findOne({ _id: req.params.id, companyId });
+    if (!quote) {
+      res.status(404).json({ error: "Estimate not found" });
+      return;
+    }
+    if (quote.status !== "accepted") {
+      res.status(400).json({ error: "Accept this estimate before creating an Expected job" });
+      return;
+    }
+    if (!quote.customerId) {
+      res.status(400).json({ error: "Invite the prospect as a customer before creating an Expected job" });
+      return;
+    }
+    if (quote.expectedShipmentId) {
+      const existing = await Shipment.findById(quote.expectedShipmentId);
+      res.json({ quote, shipment: existing });
+      return;
+    }
+    const shipment = await createExpectedForQuote(quote);
+    if (!shipment) {
+      res.status(400).json({ error: "No warehouse is set up" });
+      return;
+    }
+    const saved = await Quote.findById(quote._id).populate("customerId", "name email");
+    res.status(201).json({ quote: saved, shipment });
   } catch (err) {
     next(err);
   }

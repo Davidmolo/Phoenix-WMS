@@ -198,7 +198,7 @@ export default function QuotesPage() {
     }
   }
 
-  async function runAction(quote: Quote, action: "email" | "invite" | "invoice" | "decline" | "print") {
+  async function runAction(quote: Quote, action: "email" | "invite" | "invoice" | "decline" | "print" | "expected") {
     if (!token) return;
     setErr("");
     setMsg("");
@@ -228,7 +228,9 @@ export default function QuotesPage() {
             ? "Invite sent. The account can use Contract, Crossdock, and Rework."
             : action === "invoice"
               ? `Draft invoice ${result.invoice?.number || ""} is in Billing. QuickBooks is unchanged until you send it.`
-              : "Estimate declined";
+              : action === "expected"
+                ? "Expected job created from this estimate"
+                : "Estimate declined";
       setMsg(`${result.quote.number}: ${follow}`);
       setOpenQuote(result.quote);
       invalidateApiCache();
@@ -425,6 +427,11 @@ export default function QuotesPage() {
                   Invite as customer
                 </Button>
               )}
+              {openQuote.status === "accepted" && customerIdOf(openQuote) && !openQuote.expectedShipmentId ? (
+                <Button size="sm" onClick={() => runAction(openQuote, "expected")}>
+                  Create Expected job
+                </Button>
+              ) : null}
               {openQuote.status === "declined" || !customerIdOf(openQuote) ? null : (
                 <Button size="sm" onClick={() => runAction(openQuote, "invoice")}>
                   Draft invoice
