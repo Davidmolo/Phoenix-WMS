@@ -74,7 +74,36 @@ router.patch("/fee-schedule", requireRole("admin"), async (req, res, next) => {
       return;
     }
     const current = feeSchedulePayload(company);
-    company.set("feeSchedule", { ...current, ...req.body });
+    const next = { ...current, ...req.body } as Record<string, unknown>;
+    if (Array.isArray(req.body.customItems)) {
+      const groups = new Set([
+        "Contract",
+        "Storage",
+        "Handling",
+        "Crossdock",
+        "Rework",
+        "Parcel",
+        "Penalties",
+        "Other",
+      ]);
+      next.customItems = req.body.customItems.flatMap((row: unknown) => {
+        if (!row || typeof row !== "object") return [];
+        const item = row as Record<string, unknown>;
+        const label = String(item.label || "").trim();
+        const key = String(item.key || "").trim();
+        if (!label || !key.startsWith("fee_")) return [];
+        const amount = Number(item.amount);
+        return [
+          {
+            key,
+            label,
+            amount: Number.isFinite(amount) ? Math.round(amount * 100) / 100 : 0,
+            group: groups.has(String(item.group)) ? String(item.group) : "Other",
+          },
+        ];
+      });
+    }
+    company.set("feeSchedule", next);
     await company.save();
     res.json({ feeSchedule: company.feeSchedule });
   } catch (err) {

@@ -382,6 +382,7 @@ export async function sendQuoteEmail(opts: {
   const info = await transporter().sendMail({
     from: env.mailFrom || env.smtpUser,
     to: opts.to,
+    replyTo: env.quoteReplyTo,
     subject: `Estimate ${opts.number} from Phoenix Cross Dock`,
     text: opts.text,
     html: opts.html,
@@ -396,4 +397,37 @@ function escapeHtml(value: string) {
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
+}
+
+export async function sendOutboundReleaseCodeEmail(opts: {
+  to: string;
+  name: string;
+  code: string;
+  poOrJob?: string;
+}) {
+  const ref = opts.poOrJob ? ` (${opts.poOrJob})` : "";
+  const info = await transporter().sendMail({
+    from: env.mailFrom,
+    to: opts.to,
+    subject: `Phoenix Cross Dock pickup release code${ref}`,
+    text: [
+      `Hi ${opts.name},`,
+      "",
+      "Your outbound pickup release code is:",
+      "",
+      opts.code,
+      "",
+      "Give this code to the driver. Phoenix will confirm it before loading freight.",
+      "This code works once and expires when the load is released.",
+      "If you need a new code, contact Phoenix Cross Dock.",
+      "",
+      "Phoenix Cross Dock",
+    ].join("\n"),
+    html: `<p>Hi ${escapeHtml(opts.name)},</p>
+<p>Your outbound pickup release code${escapeHtml(ref)}:</p>
+<p style="font-size:28px;font-weight:700;letter-spacing:0.2em">${escapeHtml(opts.code)}</p>
+<p>Give this code to the driver. Phoenix confirms it before loading. It works <strong>once</strong> and expires when freight is released.</p>`,
+  });
+  console.info(`[mail] release code → ${opts.to} messageId=${info.messageId}`);
+  return info;
 }

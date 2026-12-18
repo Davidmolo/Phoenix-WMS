@@ -30,10 +30,13 @@ import type { Customer, Quote, QuoteLine } from "@/types";
 type Rate = {
   key: string;
   billingType: QuoteLine["billingType"];
+  group?: string;
+  common?: boolean;
   label: string;
   custom?: boolean;
   unitAmount: number;
   minQty: number;
+  freeDwellDays?: number;
 };
 
 const GROUPS: Array<[QuoteLine["billingType"], string]> = [
@@ -77,6 +80,8 @@ export default function QuotesPage() {
   const [lines, setLines] = useState<QuoteLine[]>([]);
   const [rateKey, setRateKey] = useState("crossDockPerPallet");
   const [qtyStr, setQtyStr] = useState("1");
+  const [dwellPalletsStr, setDwellPalletsStr] = useState("1");
+  const [dwellDaysStr, setDwellDaysStr] = useState("3");
   const [unitStr, setUnitStr] = useState("");
   const [customLabel, setCustomLabel] = useState("");
   const [customType, setCustomType] = useState<QuoteLine["billingType"]>("other");
@@ -90,7 +95,24 @@ export default function QuotesPage() {
   const { data: catalogData } = useApiQuery<{ rates: Rate[] }>(catalogPath);
   const rates = catalogData?.rates ?? [];
   const selectedRate = rates.find((rate) => rate.key === rateKey) || rates[0];
+  const isDwell = selectedRate?.key === "afterFreeDwellPerPalletDay";
+  const freeDwellDays = selectedRate?.freeDwellDays ?? 2;
+  const dwellBillable = Math.max(0, (Number(dwellDaysStr) || 0) - freeDwellDays);
   const hasContract = lines.some((line) => line.billingType === "contract") || selectedRate?.billingType === "contract";
+  const rateOptions = useMemo(
+    () =>
+      [...rates]
+        .sort((a, b) => Number(Boolean(b.common)) - Number(Boolean(a.common)))
+        .map((rate) => {
+          const group = rate.group || GROUPS.find(([type]) => type === rate.billingType)?.[1] || rate.billingType;
+          return {
+            value: rate.key,
+            label: `${rate.common ? "" : "More · "}${group} · ${rate.label} (${money(rate.unitAmount)})`,
+            keywords: `${group} ${rate.label} ${rate.key} ${rate.common ? "common" : "more"}`,
+          };
+        }),
+    [rates]
+  );
 
   const selectedKey = selectedRate?.key;
   const selectedUnit = selectedRate?.unitAmount;
@@ -122,10 +144,14 @@ export default function QuotesPage() {
 
   function addLine() {
     if (!selectedRate) return;
-    const qty = Math.max(selectedRate.minQty || 1, Number(qtyStr));
+    const pallets = Number(dwellPalletsStr);
+    const days = Number(dwellDaysStr);
+    const qty = isDwell
+      ? Math.max(0, pallets) * Math.max(0, days - freeDwellDays)
+      : Math.max(selectedRate.minQty || 1, Number(qtyStr));
     const unit = unitStr === "" ? selectedRate.unitAmount : Number(unitStr);
     if (!Number.isFinite(qty) || qty <= 0) {
-      setErr("Enter a quantity");
+      setErr(isDwell ? "Dwell needs pallets and days beyond the free period" : "Enter a quantity");
       return;
     }
     if (!Number.isFinite(unit)) {
@@ -137,11 +163,24 @@ export default function QuotesPage() {
       return;
     }
     const billingType = selectedRate.key === "custom" ? customType : selectedRate.billingType;
-    const description = selectedRate.key === "custom" ? customLabel.trim() : selectedRate.label;
+    const description =
+      selectedRate.key === "custom"
+        ? customLabel.trim()
+        : isDwell
+          ? `${selectedRate.label} — ${pallets} pallets × ${days - freeDwellDays} billable days (${days} days − ${freeDwellDays} free) = ${qty} pallet-days`
+          : selectedRate.label;
     const amount = Math.round(qty * unit * 100) / 100;
     setLines((prev) => [
       ...prev,
-      { rateKey: selectedRate.key, billingType, description, qty, unitAmount: unit, amount },
+      {
+        rateKey: selectedRate.key,
+        billingType,
+        description,
+        qty,
+        unitAmount: unit,
+        amount,
+        ...(isDwell ? { pallets, days } : {}),
+      },
     ]);
     setErr("");
     if (selectedRate.key === "custom") setCustomLabel("");
@@ -198,7 +237,10 @@ export default function QuotesPage() {
     }
   }
 
-  async function runAction(quote: Quote, action: "email" | "invite" | "invoice" | "decline" | "print") {
+  async function runAction(
+    quote: Quote,
+    action: "email" | "invite" | "invoice" | "decline" | "print" | "accept" | "expected"
+  ) {
     if (!token) return;
     setErr("");
     setMsg("");
@@ -217,18 +259,28 @@ export default function QuotesPage() {
         });
         if (!ok) return;
       }
-      const result = await api<{ quote: Quote; emailed?: string; invoice?: { number: string } }>(
-        `/quotes/${quote._id}/${action === "email" ? "email" : action}`,
-        { method: "POST", token, body: JSON.stringify({}) }
-      );
+      const result = await api<{
+        quote: Quote;
+        emailed?: string;
+        invoice?: { number: string };
+        shipment?: { _id: string };
+      }>(`/quotes/${quote._id}/${action === "email" ? "email" : action}`, {
+        method: "POST",
+        token,
+        body: JSON.stringify({}),
+      });
       const follow =
         action === "email"
           ? `Emailed ${result.emailed}`
           : action === "invite"
-            ? "Invite sent. The account can use Contract, Crossdock, and Rework."
+            ? "Invite sent. The customer can accept the estimate in the portal."
             : action === "invoice"
               ? `Draft invoice ${result.invoice?.number || ""} is in Billing. QuickBooks is unchanged until you send it.`
-              : "Estimate declined";
+              : action === "accept"
+                ? "Estimate accepted"
+                : action === "expected"
+                  ? "Expected job created from this estimate"
+                  : "Estimate declined";
       setMsg(`${result.quote.number}: ${follow}`);
       setOpenQuote(result.quote);
       invalidateApiCache();
@@ -288,23 +340,31 @@ export default function QuotesPage() {
           )}
           <FormGrid>
             <Field label="Rate">
-              <Select value={selectedRate?.key || rateKey} onChange={(e) => setRateKey(e.target.value)}>
-                {GROUPS.map(([type, label]) => (
-                  <optgroup key={type} label={label}>
-                    {rates
-                      .filter((rate) => rate.billingType === type)
-                      .map((rate) => (
-                        <option key={rate.key} value={rate.key}>
-                          {rate.label} ({money(rate.unitAmount)})
-                        </option>
-                      ))}
-                  </optgroup>
-                ))}
-              </Select>
+              <SearchableSelect
+                value={selectedRate?.key || rateKey}
+                onChange={setRateKey}
+                options={rateOptions}
+                placeholder="Search rates…"
+                searchPlaceholder="Search contract, dwell, wrap…"
+              />
             </Field>
-            <Field label="Qty" hint={selectedRate && selectedRate.minQty > 1 ? `Billed at least ${selectedRate.minQty}` : undefined}>
-              <NumberInput value={qtyStr} onValueChange={setQtyStr} />
-            </Field>
+            {isDwell ? (
+              <>
+                <Field label="Pallets to dwell">
+                  <NumberInput value={dwellPalletsStr} onValueChange={setDwellPalletsStr} />
+                </Field>
+                <Field
+                  label="Days to dwell"
+                  hint={`${freeDwellDays} free days. Billable days: ${dwellBillable}. Qty = pallets × billable days.`}
+                >
+                  <NumberInput value={dwellDaysStr} onValueChange={setDwellDaysStr} />
+                </Field>
+              </>
+            ) : (
+              <Field label="Qty" hint={selectedRate && selectedRate.minQty > 1 ? `Billed at least ${selectedRate.minQty}` : undefined}>
+                <NumberInput value={qtyStr} onValueChange={setQtyStr} />
+              </Field>
+            )}
             <Field label="Rate ($)" hint="Change this to quote a price other than the schedule.">
               <NumberInput value={unitStr} onValueChange={setUnitStr} />
             </Field>
@@ -332,7 +392,7 @@ export default function QuotesPage() {
                 <div key={`${line.rateKey}-${index}`} className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2">
                   <span>
                     <Badge tone="neutral">{line.billingType}</Badge>{" "}
-                    {line.description} × {line.qty} @ {money(line.unitAmount)}
+                    {line.pallets ? line.description : `${line.description} × ${line.qty} @ ${money(line.unitAmount)}`}
                   </span>
                   <span className="flex items-center gap-2">
                     <span className="font-semibold text-navy">{money(line.amount)}</span>
@@ -404,7 +464,7 @@ export default function QuotesPage() {
             {openQuote.lines.map((line, index) => (
               <p key={`${line.rateKey}-${index}`} className="m-0">
                 <span className="font-semibold text-navy">{line.billingType}: </span>
-                {line.description} × {line.qty} = {money(line.amount)}
+                {line.pallets ? `${line.description} = ${money(line.amount)}` : `${line.description} × ${line.qty} = ${money(line.amount)}`}
               </p>
             ))}
             {openQuote.notes ? <p className="m-0 text-muted">{openQuote.notes}</p> : null}
@@ -425,11 +485,21 @@ export default function QuotesPage() {
                   Invite as customer
                 </Button>
               )}
-              {openQuote.status === "declined" || !customerIdOf(openQuote) ? null : (
+              {openQuote.status === "sent" ? (
+                <Button size="sm" onClick={() => runAction(openQuote, "accept")}>
+                  Mark accepted
+                </Button>
+              ) : null}
+              {openQuote.status === "accepted" && customerIdOf(openQuote) && !openQuote.expectedShipmentId ? (
+                <Button size="sm" onClick={() => runAction(openQuote, "expected")}>
+                  Create Expected job
+                </Button>
+              ) : null}
+              {openQuote.status === "accepted" && customerIdOf(openQuote) ? (
                 <Button size="sm" onClick={() => runAction(openQuote, "invoice")}>
                   Draft invoice
                 </Button>
-              )}
+              ) : null}
               {openQuote.status === "declined" || openQuote.invoiceId ? null : (
                 <Button size="sm" variant="secondary" onClick={() => runAction(openQuote, "decline")}>
                   Decline

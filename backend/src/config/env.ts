@@ -21,6 +21,8 @@ export const env = {
    */
   bookingNotifyEmail:
     process.env.BOOKING_NOTIFY_EMAIL || "cesar@phoenixcrossdocks.com",
+  /** Quote emails — customer Reply goes here, not the unmonitored From address. */
+  quoteReplyTo: process.env.QUOTE_REPLY_TO || "info@phoenixcrossdocks.com",
   /**
    * Cesar/Darya Oct 12: public website must NOT confirm dock bookings until warehouse is ready.
    * Default off — use Request for info instead. Set PUBLIC_BOOKING_ENABLED=true to re-open.
@@ -81,4 +83,6 @@ export const env = {
     .filter(Boolean),
   /** When true (default), outbound ship must match expected pickupAuth when present. */
   pickupEnforcementEnabled: process.env.PICKUP_ENFORCEMENT_ENABLED !== "false",
+  /** FMCSA QCMobile webKey — https://mobile.fmcsa.dot.gov/Developer */
+  fmcsaWebKey: process.env.FMCSA_WEB_KEY || "",
 };

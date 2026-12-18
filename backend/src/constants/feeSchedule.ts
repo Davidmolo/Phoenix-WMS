@@ -23,6 +23,8 @@ export const DEFAULT_FEE_SCHEDULE = {
   /** Cesar: trailer rework bills at least 1 hour @ sortRelabelPerHour. */
   trailerReworkMinimumHours: 1,
   sortRelabelPerCase: 2,
+  /** Shrink wrap / banding consumed on rework. Cesar sets the live rate on Fee Schedule. */
+  shrinkWrapBanding: 0,
   afterHoursSurchargePct: 35,
   bookingDepositPct: 50,
   /** Portal card payments — pass through processor cost (3.5% min). */
@@ -32,4 +34,5 @@ export const DEFAULT_FEE_SCHEDULE = {
   detentionFreeHours: 2,
   notes:
     "From CT_Warehouse_Lease_Proforma §8 + Marketing plan rate sheet (cross-dock ~$25/pallet; hybrid storage ~$20/pallet/mo).",
+  customItems: [] as Array<{ key: string; label: string; amount: number; group: string }>,
 } as const;

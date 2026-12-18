@@ -141,6 +141,7 @@ router.patch("/:id", async (req, res, next) => {
           "../services/customerFees"
         );
         const fees = resolveCompanyFees(company);
+        const { feeCustomItems } = await import("../services/quotePricing");
         const customerDoc = await Customer.findById(job.customerId).select(
           "crossdockPerPallet billingMethod reworkHourlyRate reworkMinimumHours"
         );
@@ -244,6 +245,34 @@ router.patch("/:id", async (req, res, next) => {
             shipmentId: job.expectedShipmentId ? String(job.expectedShipmentId) : null,
           });
         }
+        const extraIds: string[] = [];
+        const extras = Array.isArray(req.body.extraFees) ? req.body.extraFees : [];
+        for (const row of extras) {
+          const picked = row as { key?: string; qty?: number };
+          const item = feeCustomItems(fees).find((fee) => fee.key === String(picked.key || ""));
+          const qty = Number(picked.qty);
+          if (!item || !(qty > 0)) continue;
+          const lineAmount = Math.round(qty * item.amount * 100) / 100;
+          const extra = await Accessorial.create({
+            companyId: job.companyId,
+            customerId: job.customerId,
+            shipmentId: job.expectedShipmentId || null,
+            type: "accessorial",
+            description: `${item.label} × ${qty}`,
+            amount: lineAmount,
+            date: job.endedAt,
+          });
+          extraIds.push(String(extra._id));
+          job.chargeAmount = Number(job.chargeAmount || 0) + lineAmount;
+          lines.push({
+            description: `${item.label} × ${qty}`,
+            qty,
+            unitAmount: item.amount,
+            amount: lineAmount,
+            type: "accessorial",
+            shipmentId: job.expectedShipmentId ? String(job.expectedShipmentId) : null,
+          });
+        }
         const billed = await createAndPushInvoice({
           companyId: String(job.companyId),
           customerId: String(job.customerId),
@@ -256,7 +285,11 @@ router.patch("/:id", async (req, res, next) => {
           notes: `Auto from ${job.type} yard job · BOL ref ${generateBolNumber("YD")}`,
           // Cesar: crossdock + rework invoices are due same day
           termsDays: 0,
-          accessorialIds: [String(acc._id), ...(detentionAcc ? [String(detentionAcc._id)] : [])],
+          accessorialIds: [
+            String(acc._id),
+            ...(detentionAcc ? [String(detentionAcc._id)] : []),
+            ...extraIds,
+          ],
         });
         // Attach BOL number onto linked expected shipment when present
         if (job.expectedShipmentId) {

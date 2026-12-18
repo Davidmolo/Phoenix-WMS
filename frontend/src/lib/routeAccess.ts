@@ -7,6 +7,7 @@ const PORTAL_PATHS = new Set([
   "/bookings",
   "/requests",
   "/billing",
+  "/quotes",
   "/profile",
 ]);
 

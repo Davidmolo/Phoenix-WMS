@@ -7,8 +7,12 @@ import {
   Button,
   Card,
   CardBody,
+  Field,
+  FormGrid,
+  Input,
   NumberInput,
   PageHeader,
+  Select,
   SkeletonTable,
 } from "@/components/ui";
 import { api } from "@/lib/api";
@@ -16,7 +20,35 @@ import { useApiQuery, invalidateApiCache } from "@/hooks/useApiQuery";
 import { useAuth } from "@/lib/auth";
 import { money } from "@/lib/format";
 
-type FeeSchedule = Record<string, number | string | null | undefined>;
+type FeeSchedule = Record<string, number | string | null | undefined> & {
+  customItems?: CustomFee[];
+};
+
+type CustomFee = { key: string; label: string; amount: number; group: string };
+
+const FEE_GROUPS = ["Contract", "Storage", "Handling", "Crossdock", "Rework", "Parcel", "Penalties", "Other"];
+
+function customFees(fs: FeeSchedule | null | undefined): CustomFee[] {
+  if (!Array.isArray(fs?.customItems)) return [];
+  return fs.customItems.filter((item) => item && item.key && item.label);
+}
+
+function feeKey(label: string, taken: Set<string>) {
+  const base =
+    "fee_" +
+    label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_|_$/g, "")
+      .slice(0, 40);
+  let key = base || "fee_item";
+  let n = 2;
+  while (taken.has(key)) {
+    key = `${base || "fee_item"}_${n}`;
+    n += 1;
+  }
+  return key;
+}
 
 const RATE_ROWS: Array<{ key: string; label: string; hint?: string; money?: boolean }> = [
   { key: "crossDockPerPallet", label: "Cross-dock per pallet", hint: "Dry · includes free dwell", money: true },
@@ -61,6 +93,12 @@ const RATE_ROWS: Array<{ key: string; label: string; hint?: string; money?: bool
     hint: "Billed hours never go below this (default 1)",
   },
   { key: "sortRelabelPerCase", label: "Sort / relabel (/case)", money: true },
+  {
+    key: "shrinkWrapBanding",
+    label: "Shrink wrap / banding",
+    hint: "Materials consumed on a rework job. Set the live rate here.",
+    money: true,
+  },
   { key: "afterHoursSurchargePct", label: "After-hours surcharge (%)" },
   { key: "noShowFee", label: "No-show fee", money: true },
   { key: "detentionPerHour", label: "Detention (/hr)", money: true },
@@ -83,6 +121,10 @@ export default function FeeSchedulePage() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
+  const [newLabel, setNewLabel] = useState("");
+  const [newAmount, setNewAmount] = useState("");
+  const [newGroup, setNewGroup] = useState("Rework");
+  const added = customFees(fs);
 
   useEffect(() => {
     if (!fs || editing) return;
@@ -91,6 +133,7 @@ export default function FeeSchedulePage() {
       const raw = fs[row.key];
       next[row.key] = raw == null ? "" : String(raw);
     }
+    for (const item of customFees(fs)) next[`custom:${item.key}`] = String(item.amount);
     setForm(next);
   }, [fs, editing]);
 
@@ -101,6 +144,7 @@ export default function FeeSchedulePage() {
       const raw = fs[row.key];
       next[row.key] = raw == null ? "" : String(raw);
     }
+    for (const item of customFees(fs)) next[`custom:${item.key}`] = String(item.amount);
     setForm(next);
     setEditing(true);
     setMsg("");
@@ -150,7 +194,13 @@ export default function FeeSchedulePage() {
       await api("/company/fee-schedule", {
         method: "PATCH",
         token,
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          ...payload,
+          customItems: added.map((item) => ({
+            ...item,
+            amount: Number(form[`custom:${item.key}`] ?? item.amount) || 0,
+          })),
+        }),
       });
       setMsg("Fee schedule saved");
       setEditing(false);
@@ -158,6 +208,43 @@ export default function FeeSchedulePage() {
       await reload();
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : "Save failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onAddItem(e: FormEvent) {
+    e.preventDefault();
+    if (!token) return;
+    const label = newLabel.trim();
+    const amount = Number(newAmount);
+    if (!label) {
+      setErr("Enter a name for the new rate");
+      return;
+    }
+    if (!Number.isFinite(amount)) {
+      setErr("Enter a price");
+      return;
+    }
+    setBusy(true);
+    setErr("");
+    setMsg("");
+    try {
+      const key = feeKey(label, new Set(added.map((item) => item.key)));
+      await api("/company/fee-schedule", {
+        method: "PATCH",
+        token,
+        body: JSON.stringify({
+          customItems: [...added, { key, label, amount, group: newGroup }],
+        }),
+      });
+      setNewLabel("");
+      setNewAmount("");
+      setMsg(`${label} added. It is now on Quotes.`);
+      invalidateApiCache();
+      await reload();
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : "Could not add rate");
     } finally {
       setBusy(false);
     }
@@ -248,8 +335,17 @@ export default function FeeSchedulePage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {RATE_ROWS.map((row) => {
-                        const raw = fs[row.key];
+                      {[
+                        ...RATE_ROWS,
+                        ...added.map((item) => ({
+                          key: `custom:${item.key}`,
+                          label: item.label,
+                          hint: `${item.group} · added rate · shows on Quotes`,
+                          money: true,
+                          amount: item.amount,
+                        })),
+                      ].map((row) => {
+                        const raw = "amount" in row ? row.amount : fs[row.key];
                         const display =
                           raw == null || raw === ""
                             ? "—"
@@ -284,6 +380,35 @@ export default function FeeSchedulePage() {
                   </table>
                 </div>
               </form>
+              {isAdmin ? (
+                <form onSubmit={onAddItem} className="border-t border-border px-4 py-4">
+                  <p className="m-0 mb-3 text-sm font-semibold text-navy">Add a rate</p>
+                  <FormGrid>
+                    <Field label="Name" required>
+                      <Input
+                        value={newLabel}
+                        onChange={(e) => setNewLabel(e.target.value)}
+                        placeholder="Shrink wrap / pallet"
+                      />
+                    </Field>
+                    <Field label="Price ($)" required>
+                      <NumberInput value={newAmount} onValueChange={setNewAmount} />
+                    </Field>
+                    <Field label="Group">
+                      <Select value={newGroup} onChange={(e) => setNewGroup(e.target.value)}>
+                        {FEE_GROUPS.map((group) => (
+                          <option key={group} value={group}>
+                            {group}
+                          </option>
+                        ))}
+                      </Select>
+                    </Field>
+                  </FormGrid>
+                  <Button type="submit" className="mt-3" loading={busy}>
+                    Add rate
+                  </Button>
+                </form>
+              ) : null}
               {fs.notes ? (
                 <div className="border-t border-border bg-surface-2 px-4 py-3 text-xs leading-relaxed text-muted">
                   {String(fs.notes)}

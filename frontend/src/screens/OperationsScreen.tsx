@@ -154,6 +154,9 @@ export default function OperationsPage({ mode = "all" }: { mode?: OpsMode }) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [selectedShipIds, setSelectedShipIds] = useState<string[]>([]);
+  useEffect(() => {
+    setReleasePalletCountStr(String(selectedShipIds.length));
+  }, [selectedShipIds.length]);
   const [labelPallets, setLabelPallets] = useState<Pallet[] | null>(null);
   const [pickList, setPickList] = useState<PickListPayload | null>(null);
   const [storePalletCode, setStorePalletCode] = useState("");
@@ -176,6 +179,12 @@ export default function OperationsPage({ mode = "all" }: { mode?: OpsMode }) {
   const [shipDriverIdLast4, setShipDriverIdLast4] = useState("");
   const [shipTruckNumber, setShipTruckNumber] = useState("");
   const [shipPickupNumber, setShipPickupNumber] = useState("");
+  const [releasePalletCountStr, setReleasePalletCountStr] = useState("0");
+  const [driverReleaseCode, setDriverReleaseCode] = useState("");
+  const [releaseCodeOverride, setReleaseCodeOverride] = useState(false);
+  const [releaseCodeOverrideReason, setReleaseCodeOverrideReason] = useState("");
+  const [fmcsaOverride, setFmcsaOverride] = useState(false);
+  const [fmcsaOverrideReason, setFmcsaOverrideReason] = useState("");
   const [billingHold, setBillingHold] = useState<{
     hold: boolean;
     message?: string;
@@ -562,6 +571,13 @@ export default function OperationsPage({ mode = "all" }: { mode?: OpsMode }) {
         pickupNumber: shipPickupNumber,
         expectedShipmentId: expectedOutboundId || undefined,
         pickupChangeAcknowledged,
+        releasePalletCount: Number(releasePalletCountStr) || selectedShipIds.length,
+        releaseCode: driverReleaseCode || undefined,
+        releaseCodeOverride: isStaff && releaseCodeOverride,
+        releaseCodeOverrideReason:
+          isStaff && releaseCodeOverride ? releaseCodeOverrideReason : undefined,
+        fmcsaOverride: isStaff && fmcsaOverride,
+        fmcsaOverrideReason: isStaff && fmcsaOverride ? fmcsaOverrideReason : undefined,
         lienOverride: isStaff && lienOverride,
         lienOverrideReason: isStaff && lienOverride ? lienOverrideReason : undefined,
       }),
@@ -1487,8 +1503,71 @@ export default function OperationsPage({ mode = "all" }: { mode?: OpsMode }) {
                 </Field>
               </FormGrid>
 
+              <FormGrid cols={mode === "ship" ? 3 : 2}>
+                <Field
+                  label="Release pallet count"
+                  hint="Must match selected pallets (and Expected outbound when linked)."
+                >
+                  <NumberInput
+                    value={releasePalletCountStr}
+                    onValueChange={setReleasePalletCountStr}
+                  />
+                </Field>
+                <Field label="Driver release code" hint="6-digit code from customer / portal email.">
+                  <Input
+                    value={driverReleaseCode}
+                    onChange={(e) => setDriverReleaseCode(e.target.value)}
+                    placeholder="Required when Expected has a code"
+                    maxLength={6}
+                    className="font-mono tracking-widest"
+                  />
+                </Field>
+                {expectedOutboundId && user?.releaseStaff ? (
+                  <Field label="Staff — customer release code (do not give to driver)">
+                    <Input
+                      readOnly
+                      className="font-mono font-semibold tracking-widest"
+                      value={
+                        (expectedOutData?.shipments ?? []).find((s) => s._id === expectedOutboundId)
+                          ?.releaseCode || "—"
+                      }
+                    />
+                  </Field>
+                ) : null}
+              </FormGrid>
+
               {isStaff ? (
                 <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/80 p-3">
+                  <label className="flex items-center gap-2 text-sm text-navy">
+                    <input
+                      type="checkbox"
+                      checked={fmcsaOverride}
+                      onChange={(e) => setFmcsaOverride(e.target.checked)}
+                    />
+                    Management override — FMCSA inactive / not found (Cesar only)
+                  </label>
+                  {fmcsaOverride ? (
+                    <Input
+                      value={fmcsaOverrideReason}
+                      onChange={(e) => setFmcsaOverrideReason(e.target.value)}
+                      placeholder="Reason for FMCSA override (required)"
+                    />
+                  ) : null}
+                  <label className="flex items-center gap-2 text-sm text-navy">
+                    <input
+                      type="checkbox"
+                      checked={releaseCodeOverride}
+                      onChange={(e) => setReleaseCodeOverride(e.target.checked)}
+                    />
+                    Management override — wrong / missing release code (Cesar only)
+                  </label>
+                  {releaseCodeOverride ? (
+                    <Input
+                      value={releaseCodeOverrideReason}
+                      onChange={(e) => setReleaseCodeOverrideReason(e.target.value)}
+                      placeholder="Reason for release-code override (required)"
+                    />
+                  ) : null}
                   <label className="flex items-center gap-2 text-sm text-navy">
                     <input
                       type="checkbox"

@@ -17,6 +17,8 @@ const quoteLineSchema = new Schema(
     qty: { type: Number, required: true },
     unitAmount: { type: Number, required: true },
     amount: { type: Number, required: true },
+    pallets: { type: Number, default: null },
+    days: { type: Number, default: null },
   },
   { _id: false }
 );
@@ -42,6 +44,7 @@ const quoteSchema = new Schema(
     lines: { type: [quoteLineSchema], default: [] },
     total: { type: Number, default: 0 },
     invoiceId: { type: Schema.Types.ObjectId, ref: "Invoice", default: null },
+    expectedShipmentId: { type: Schema.Types.ObjectId, ref: "Shipment", default: null },
   },
   { timestamps: true }
 );

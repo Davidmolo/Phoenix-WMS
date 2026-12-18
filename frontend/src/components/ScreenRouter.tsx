@@ -19,6 +19,7 @@ import InventoryControlScreen from "@/screens/InventoryControlScreen";
 import RequestsScreen from "@/screens/RequestsScreen";
 import BillingScreen from "@/screens/BillingScreen";
 import QuotesScreen from "@/screens/QuotesScreen";
+import PortalQuotesScreen from "@/screens/PortalQuotesScreen";
 import YardJobsScreen from "@/screens/YardJobsScreen";
 import BookingsScreen from "@/screens/BookingsScreen";
 import PortalBookingsScreen from "@/screens/PortalBookingsScreen";
@@ -208,9 +209,9 @@ export function ScreenRouter() {
           <YardJobsScreen />
         </ScreenPane>
       ) : null}
-      {mounted.has("quotes") && !isPortal ? (
+      {mounted.has("quotes") ? (
         <ScreenPane active={active === "quotes"}>
-          <QuotesScreen />
+          {isPortal ? <PortalQuotesScreen /> : <QuotesScreen />}
         </ScreenPane>
       ) : null}
       {mounted.has("billing") ? (

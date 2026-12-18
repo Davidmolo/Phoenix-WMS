@@ -29,6 +29,7 @@ function mapMeUser(raw: {
   role: AuthUser["role"];
   companyId: string;
   customerId?: string | null;
+  releaseStaff?: boolean;
 }): AuthUser {
   return {
     id: String(raw._id),
@@ -37,6 +38,7 @@ function mapMeUser(raw: {
     role: raw.role,
     companyId: String(raw.companyId),
     customerId: raw.customerId ? String(raw.customerId) : null,
+    releaseStaff: raw.releaseStaff,
   };
 }
 
@@ -127,6 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       role: raw.role,
       companyId: String(raw.companyId),
       customerId: raw.customerId ? String(raw.customerId) : null,
+      releaseStaff: raw.releaseStaff,
     };
     setToken(data.token);
     setUser(userPayload);

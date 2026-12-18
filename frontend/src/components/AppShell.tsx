@@ -90,6 +90,7 @@ const PORTAL_NAV: NavItem[] = [
   { href: "/shipments", label: "BOLs / Shipments", icon: Truck },
   { href: "/bookings", label: "Book dock", icon: CalendarDays },
   { href: "/requests", label: "Requests", icon: Inbox },
+  { href: "/quotes", label: "Estimates", icon: ClipboardList },
   { href: "/billing", label: "Invoices", icon: FileText },
   { href: "/profile", label: "Profile", icon: UserRound },
 ];

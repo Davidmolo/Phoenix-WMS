@@ -26,6 +26,7 @@ const feeScheduleSchema = new Schema(
     /** Trailer rework: bill at least this many hours (Cesar: 1 hr min @ $65/hr). */
     trailerReworkMinimumHours: { type: Number, default: 1 },
     sortRelabelPerCase: { type: Number, default: 2 },
+    shrinkWrapBanding: { type: Number, default: 0 },
     afterHoursSurchargePct: { type: Number, default: 35 },
     /** Portal / one-off booking deposit (percent of quoted total). Cesar: 50% at go-live. */
     bookingDepositPct: { type: Number, default: 50 },
@@ -33,6 +34,21 @@ const feeScheduleSchema = new Schema(
     detentionPerHour: { type: Number, default: 90 },
     detentionFreeHours: { type: Number, default: 2 },
     notes: { type: String, default: "" },
+    /** Admin-added rates. Shown on Fee Schedule and on Quotes. */
+    customItems: {
+      type: [
+        new Schema(
+          {
+            key: { type: String, required: true },
+            label: { type: String, required: true },
+            amount: { type: Number, default: 0 },
+            group: { type: String, default: "Other" },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
   },
   { _id: false }
 );

@@ -186,6 +186,12 @@ export default function YardJobsPage() {
   const [actionId, setActionId] = useState<string | null>(null);
   const [editingJob, setEditingJob] = useState<YardJob | null>(null);
   const [cancelTarget, setCancelTarget] = useState<YardJob | null>(null);
+  const [endTarget, setEndTarget] = useState<string | null>(null);
+  const [extraQty, setExtraQty] = useState<Record<string, string>>({});
+  const { data: feeCatalog } = useApiQuery<{
+    rates: Array<{ key: string; label: string; unitAmount: number; group?: string }>;
+  }>("/quotes/catalog");
+  const addedRates = (feeCatalog?.rates ?? []).filter((rate) => rate.key.startsWith("fee_"));
 
   useEffect(() => {
     if (!customerId && customers[0]) setCustomerId(customers[0]._id);
@@ -258,7 +264,7 @@ export default function YardJobsPage() {
     }
   }
 
-  async function endJob(jobId: string) {
+  async function endJob(jobId: string, extraFees?: Array<{ key: string; qty: number }>) {
     if (!token) return;
     setActionId(jobId);
     setErr("");
@@ -266,13 +272,14 @@ export default function YardJobsPage() {
       const result = await api<{ job: YardJob }>(`/yard-jobs/${jobId}`, {
         method: "PATCH",
         token,
-        body: JSON.stringify({ complete: true }),
+        body: JSON.stringify({ complete: true, extraFees: extraFees || [] }),
       });
       setMsg(
         `Job completed${
           result.job.chargeAmount != null ? ` · charged ${money(result.job.chargeAmount)}` : ""
         }`
       );
+      setEndTarget(null);
       invalidateApiCache();
       await reload();
     } catch (ex) {
@@ -381,7 +388,14 @@ export default function YardJobsPage() {
                   <CircleCheck className="h-3.5 w-3.5" />
                 )
               }
-              onClick={() => void endJob(j._id)}
+              onClick={() => {
+                if (addedRates.length) {
+                  setExtraQty({});
+                  setEndTarget(j._id);
+                  return;
+                }
+                void endJob(j._id);
+              }}
             />
             <Button
               type="button"
@@ -563,6 +577,48 @@ export default function YardJobsPage() {
             ? `Incoming truck ${cancelTarget.truckNumberIn} will be left as cancelled.`
             : "The job will be marked cancelled and will not be billed."}
         </p>
+      </Modal>
+
+      <Modal
+        open={Boolean(endTarget)}
+        onClose={() => {
+          if (!actionId) setEndTarget(null);
+        }}
+        title="End job"
+        description="Labor posts from the fee schedule. Add any extra rates, such as shrink wrap, then end the job."
+        size="md"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" disabled={Boolean(actionId)} onClick={() => setEndTarget(null)}>
+              Back
+            </Button>
+            <Button
+              type="button"
+              loading={Boolean(actionId)}
+              onClick={() => {
+                if (!endTarget) return;
+                const extraFees = addedRates
+                  .map((rate) => ({ key: rate.key, qty: Number(extraQty[rate.key]) || 0 }))
+                  .filter((row) => row.qty > 0);
+                void endJob(endTarget, extraFees);
+              }}
+            >
+              End job
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-3">
+          {addedRates.map((rate) => (
+            <Field key={rate.key} label={`${rate.label} (${money(rate.unitAmount)})`} hint={rate.group}>
+              <NumberInput
+                value={extraQty[rate.key] || ""}
+                onValueChange={(value) => setExtraQty((prev) => ({ ...prev, [rate.key]: value }))}
+                placeholder="Qty"
+              />
+            </Field>
+          ))}
+        </div>
       </Modal>
 
       <DataTable

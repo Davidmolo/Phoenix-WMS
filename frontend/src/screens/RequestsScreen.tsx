@@ -22,7 +22,7 @@ import { useAuth } from "@/lib/auth";
 import { useApiQuery, invalidateApiCache } from "@/hooks/useApiQuery";
 import { dateLabel } from "@/lib/format";
 import { listQuery, paginationFrom, type PaginationMeta } from "@/lib/pagination";
-import type { Pallet, WhRequest } from "@/types";
+import type { Pallet, Shipment, WhRequest } from "@/types";
 
 type RequestsResponse = { requests: WhRequest[] } & PaginationMeta;
 
@@ -39,6 +39,14 @@ export default function RequestsPage() {
   const path = useMemo(() => listQuery("/requests", { page }), [page]);
   const { data, error, loading, reload } = useApiQuery<RequestsResponse>(path);
   const isPortal = user?.role === "customer";
+  const outboundPath = useMemo(
+    () =>
+      isPortal
+        ? listQuery("/shipments", { limit: 50, params: { direction: "outbound", status: "expected" } })
+        : null,
+    [isPortal]
+  );
+  const { data: outboundAppointments } = useApiQuery<{ shipments: Shipment[] }>(outboundPath);
 
   const [type, setType] = useState<"Inbound" | "Outbound">("Inbound");
   const [qty, setQty] = useState(1);
@@ -277,6 +285,22 @@ export default function RequestsPage() {
       />
       <Alert>{error || err}</Alert>
       {msg ? <Alert tone="info">{msg}</Alert> : null}
+      {isPortal && (outboundAppointments?.shipments ?? []).some((s) => s.releaseCode) ? (
+        <Alert tone="info">
+          <strong>Pickup release codes</strong> — give the driver the code for your outbound load
+          (also emailed to your contact on file). Each code works once.
+          <ul className="mb-0 mt-2 list-disc pl-5 text-sm">
+            {(outboundAppointments?.shipments ?? [])
+              .filter((s) => s.releaseCode && !s.releaseCodeConsumedAt)
+              .map((s) => (
+                <li key={s._id}>
+                  {s.poNumber || s.jobName || "Outbound"}:{" "}
+                  <span className="font-mono font-bold tracking-widest">{s.releaseCode}</span>
+                </li>
+              ))}
+          </ul>
+        </Alert>
+      ) : null}
 
       {isPortal ? (
         <FormSection

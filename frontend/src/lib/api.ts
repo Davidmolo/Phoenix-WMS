@@ -7,6 +7,7 @@ export type AuthUser = {
   role: "admin" | "staff" | "customer";
   companyId: string;
   customerId?: string | null;
+  releaseStaff?: boolean;
 };
 
 export class ApiAbortError extends Error {

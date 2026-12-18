@@ -113,6 +113,9 @@ export default function BillingPage() {
   const [editDue, setEditDue] = useState("");
   const [editNotes, setEditNotes] = useState("");
   const [editLines, setEditLines] = useState<EditLine[]>([]);
+  const { data: feeCatalog } = useApiQuery<{
+    rates: Array<{ key: string; label: string; unitAmount: number; group?: string; invoiceType?: string }>;
+  }>("/quotes/catalog");
   const [editBusy, setEditBusy] = useState(false);
   const [editErr, setEditErr] = useState("");
   const [editMsg, setEditMsg] = useState("");
@@ -1057,19 +1060,49 @@ export default function BillingPage() {
               <p className="m-0 text-[11px] font-bold tracking-wide text-muted uppercase">
                 Line items
               </p>
-              <Button
-                type="button"
-                size="sm"
-                variant="secondary"
-                onClick={() =>
-                  setEditLines((prev) => [
-                    ...prev,
-                    { description: "", qty: "1", unitAmount: "", type: "other" },
-                  ])
-                }
-              >
-                Add line
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="w-64">
+                  <SearchableSelect
+                    key={editLines.length}
+                    value=""
+                    allowEmpty
+                    emptyOptionLabel="Add a fee-schedule rate"
+                    placeholder="Add a fee-schedule rate"
+                    searchPlaceholder="Search rates…"
+                    options={(feeCatalog?.rates ?? []).map((rate) => ({
+                      value: rate.key,
+                      label: `${rate.group ? `${rate.group} · ` : ""}${rate.label} (${money(rate.unitAmount)})`,
+                      keywords: `${rate.group || ""} ${rate.label}`,
+                    }))}
+                    onChange={(key) => {
+                      const rate = (feeCatalog?.rates ?? []).find((row) => row.key === key);
+                      if (!rate) return;
+                      setEditLines((prev) => [
+                        ...prev,
+                        {
+                          description: rate.label,
+                          qty: "1",
+                          unitAmount: String(rate.unitAmount),
+                          type: rate.invoiceType || "accessorial",
+                        },
+                      ]);
+                    }}
+                  />
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() =>
+                    setEditLines((prev) => [
+                      ...prev,
+                      { description: "", qty: "1", unitAmount: "", type: "other" },
+                    ])
+                  }
+                >
+                  Add line
+                </Button>
+              </div>
             </div>
             <div className="space-y-2">
               {editLines.map((line, idx) => {

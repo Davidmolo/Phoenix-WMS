@@ -4,6 +4,7 @@ import { Request as WhRequest } from "../models/Request";
 import { Shipment } from "../models/Shipment";
 import { Warehouse } from "../models/Warehouse";
 import { paginationMeta, parsePagination } from "../utils/pagination";
+import { issueOutboundReleaseCode } from "../services/outboundRelease";
 
 const router = Router();
 
@@ -224,6 +225,10 @@ router.patch("/:id", requireRole("admin", "staff"), async (req, res, next) => {
               .filter(Boolean)
               .join(" · "),
           });
+          if (direction === "outbound") {
+            await issueOutboundReleaseCode(String(expectedShipment._id));
+            expectedShipment = await Shipment.findById(expectedShipment._id);
+          }
           existing.status = "scheduled";
           await existing.save();
         } else {

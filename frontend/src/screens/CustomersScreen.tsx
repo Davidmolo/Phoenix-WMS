@@ -268,6 +268,7 @@ export default function CustomersPage() {
               hint="Contract bills on the 1st. Crossdock and Rework bill when the job ends. Square feet belongs on the contract."
             >
               <Select value={billingMethod} onChange={(e) => setBillingMethod(e.target.value)}>
+                <option value="pallet">Storage</option>
                 <option value="contract">Contract</option>
                 <option value="crossdock">Crossdock</option>
                 <option value="rework">Rework</option>

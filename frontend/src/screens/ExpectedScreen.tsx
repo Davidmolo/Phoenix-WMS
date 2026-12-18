@@ -59,6 +59,8 @@ function EditShipmentModal({
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
+  const { user } = useAuth();
+  const showReleaseCode = user?.releaseStaff === true;
   const [carrier, setCarrier] = useState(shipment.carrier || "");
   const [trailerNumber, setTrailerNumber] = useState(shipment.trailerNumber || "");
   const [weightLbs, setWeightLbs] = useState(
@@ -75,6 +77,8 @@ function EditShipmentModal({
   const [pickPickupNo, setPickPickupNo] = useState(shipment.pickupAuth?.pickupNumber || "");
   const [pickDriverId, setPickDriverId] = useState(shipment.pickupAuth?.driverIdLast4 || "");
   const [pickupChangeAck, setPickupChangeAck] = useState(false);
+  const [regenCodeAck, setRegenCodeAck] = useState(false);
+  const [releaseCode, setReleaseCode] = useState(shipment.releaseCode || "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
@@ -112,14 +116,16 @@ function EditShipmentModal({
         };
         if (pickupChangeAck) payload.pickupChangeAcknowledged = true;
       }
-      await api(`/shipments/${shipment._id}`, {
+      const saved = await api<{ fmcsa?: { ok: boolean; reason?: string } | null }>(`/shipments/${shipment._id}`, {
         method: "PATCH",
         token,
         body: JSON.stringify(payload),
       });
       invalidateApiCache();
       onSaved(
-        `${shipment.direction === "inbound" ? "Inbound" : "Outbound"} appointment updated`
+        saved.fmcsa && saved.fmcsa.ok === false
+          ? saved.fmcsa.reason || "FMCSA authority is not active. Release will be blocked."
+          : `${shipment.direction === "inbound" ? "Inbound" : "Outbound"} appointment updated`
       );
     } catch (ex) {
       const msg = ex instanceof Error ? ex.message : "Could not update appointment";
@@ -128,6 +134,33 @@ function EditShipmentModal({
       } else {
         setErr(msg);
       }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function onRegenerateReleaseCode() {
+    if (!token) return;
+    if (!regenCodeAck) {
+      setErr("Confirm customer callback before issuing a new release code.");
+      return;
+    }
+    setBusy(true);
+    setErr("");
+    try {
+      const result = await api<{ shipment: Shipment }>(
+        `/shipments/${shipment._id}/release-code/regenerate`,
+        {
+          method: "POST",
+          token,
+          body: JSON.stringify({ pickupChangeAcknowledged: true }),
+        }
+      );
+      setReleaseCode(result.shipment.releaseCode || "");
+      invalidateApiCache();
+      onSaved("New pickup release code emailed to the customer.");
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : "Could not regenerate code");
     } finally {
       setBusy(false);
     }
@@ -230,6 +263,33 @@ function EditShipmentModal({
                     Customer callback completed — pickup change verified
                   </label>
                 ) : null}
+                {shipment.status === "expected" && showReleaseCode ? (
+                  <div className="rounded-lg border border-border bg-surface-2/50 p-3 space-y-2">
+                    <p className="m-0 text-xs font-bold tracking-wide text-muted uppercase">
+                      Pickup release code (staff only)
+                    </p>
+                    <p className="m-0 font-mono text-xl font-bold tracking-[0.25em] text-navy">
+                      {releaseCode || "—"}
+                    </p>
+                    <label className="flex items-center gap-2 text-sm text-navy">
+                      <input
+                        type="checkbox"
+                        checked={regenCodeAck}
+                        onChange={(e) => setRegenCodeAck(e.target.checked)}
+                      />
+                      Customer callback completed — issue new code
+                    </label>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      loading={busy}
+                      onClick={() => void onRegenerateReleaseCode()}
+                    >
+                      Email new release code
+                    </Button>
+                  </div>
+                ) : null}
               </>
             ) : null}
             <div className="flex gap-2">
@@ -315,7 +375,7 @@ export default function ExpectedPage() {
     setErr("");
     setMsg("");
     try {
-      await api("/shipments/expected", {
+      const created = await api<{ fmcsa?: { ok: boolean; reason?: string } | null }>("/shipments/expected", {
         method: "POST",
         token,
         body: JSON.stringify({
@@ -344,7 +404,11 @@ export default function ExpectedPage() {
             : {}),
         }),
       });
-      setMsg(`Expected ${direction} appointment created`);
+      setMsg(
+        created.fmcsa && created.fmcsa.ok === false
+          ? created.fmcsa.reason || "Expected created. FMCSA authority is not active — release will be blocked."
+          : `Expected ${direction} appointment created`
+      );
       setNotes("");
       setPoOrJob("");
       setTrailerNumber("");

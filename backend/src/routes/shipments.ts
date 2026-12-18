@@ -35,7 +35,30 @@ import {
   validatePickupMatch,
   type PickupAuth,
 } from "../services/pickupRelease";
+import { checkFmcsaMcActive, fmcsaForMc, pickMcFromShipFields } from "../services/fmcsa";
+import {
+  consumeExpectedReleaseCode,
+  issueOutboundReleaseCode,
+  outboundNeedsReleaseCode,
+  regenerateOutboundReleaseCode,
+  releaseCodeMatches,
+  resolveManagementOverride,
+} from "../services/outboundRelease";
 import shipmentBolRoutes from "./shipmentBol";
+
+function shipmentForAuth(
+  shipment: { toObject: () => Record<string, unknown> },
+  auth: { role: string; customerId?: string | null; email?: string }
+) {
+  const row = shipment.toObject();
+  const showCode =
+    row.direction === "outbound" &&
+    (auth.role === "customer"
+      ? String(row.customerId) === String(auth.customerId)
+      : releaseStaffAllowed(auth.email));
+  if (!showCode) delete row.releaseCode;
+  return row;
+}
 
 const SERVICE_TYPES = ["drop_and_store", "crossdock", "trailer_rework", "pickup"] as const;
 
@@ -85,7 +108,10 @@ router.get("/", async (req, res, next) => {
         }
       }
     }
-    res.json({ shipments, ...paginationMeta(page, limit, total) });
+    res.json({
+      shipments: shipments.map((s) => shipmentForAuth(s, req.auth!)),
+      ...paginationMeta(page, limit, total),
+    });
   } catch (err) {
     next(err);
   }
@@ -160,7 +186,43 @@ router.post("/expected", requireRole("admin", "staff"), async (req, res, next) =
       ...(authRow ? { pickupAuth: authRow } : {}),
     });
 
-    res.status(201).json({ shipment });
+    let saved = shipment;
+    if (dir === "outbound") {
+      const withCode = await issueOutboundReleaseCode(String(shipment._id));
+      if (withCode) saved = withCode;
+    }
+
+    const fmcsa = dir === "outbound" ? await fmcsaForMc(authRow?.mcNumber || carrier) : null;
+    res.status(201).json({ shipment: shipmentForAuth(saved, req.auth!), fmcsa });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/:id/release-code/regenerate", requireRole("admin", "staff"), async (req, res, next) => {
+  try {
+    const companyId = req.auth!.companyId;
+    const staffEmail = req.auth!.email;
+    if (!releaseStaffAllowed(staffEmail)) {
+      res.status(403).json({ error: "Not on approved release staff list.", code: "RELEASE_STAFF" });
+      return;
+    }
+    if (!req.body.pickupChangeAcknowledged) {
+      res.status(409).json({
+        error:
+          "Call the customer on file before issuing a new code, then confirm and retry.",
+        code: "PICKUP_CHANGE_CALLBACK",
+      });
+      return;
+    }
+    const shipment = await regenerateOutboundReleaseCode(req.params.id, companyId);
+    if (!shipment) {
+      res.status(404).json({ error: "Outbound expected appointment not found" });
+      return;
+    }
+    shipment.pickupChangeFlag = false;
+    await shipment.save();
+    res.json({ shipment: shipmentForAuth(shipment, req.auth!) });
   } catch (err) {
     next(err);
   }
@@ -374,7 +436,13 @@ router.patch("/:id", requireRole("admin", "staff"), async (req, res, next) => {
       "customerId",
       "name email phone"
     );
-    res.json({ shipment: populated });
+    const fmcsa =
+      shipment.direction === "outbound"
+        ? await fmcsaForMc(
+            (shipment.pickupAuth as PickupAuth | undefined)?.mcNumber || shipment.scac || shipment.carrier
+          )
+        : null;
+    res.json({ shipment: populated, fmcsa });
   } catch (err) {
     next(err);
   }
@@ -447,7 +515,12 @@ router.get("/:id", async (req, res, next) => {
         .trim();
       shipment.notes = visible;
     }
-    res.json({ shipment, pallets, bol, lien: req.auth!.role === "customer" ? null : lien });
+    res.json({
+      shipment: shipmentForAuth(shipment, req.auth!),
+      pallets,
+      bol,
+      lien: req.auth!.role === "customer" ? null : lien,
+    });
   } catch (err) {
     next(err);
   }
@@ -992,6 +1065,106 @@ router.post("/ship", requireRole("admin", "staff"), async (req, res, next) => {
       }
     }
 
+    const releasePalletCount = Number(req.body.releasePalletCount);
+    if (!Number.isFinite(releasePalletCount) || releasePalletCount !== palletIds.length) {
+      res.status(400).json({
+        error: `Release pallet count must be ${palletIds.length} (selected pallets). You entered ${releasePalletCount || 0}.`,
+        code: "PALLET_COUNT_MISMATCH",
+      });
+      return;
+    }
+    if (expectedOutbound) {
+      const planned = Number(expectedOutbound.expectedPalletCount || 0);
+      if (planned > 0 && releasePalletCount !== planned) {
+        res.status(400).json({
+          error: `Expected outbound is ${planned} pallet(s). You are releasing ${releasePalletCount}.`,
+          code: "EXPECTED_PALLET_MISMATCH",
+        });
+        return;
+      }
+    }
+
+    let releaseOverrideNote = "";
+    const mcDigits = pickMcFromShipFields({
+      scac,
+      carrier,
+      pickupMc:
+        expectedOutbound?.pickupAuth &&
+        typeof expectedOutbound.pickupAuth === "object" &&
+        "mcNumber" in expectedOutbound.pickupAuth
+          ? String((expectedOutbound.pickupAuth as PickupAuth).mcNumber || "")
+          : "",
+    });
+    if (mcDigits && env.pickupEnforcementEnabled) {
+      const fmcsa = await checkFmcsaMcActive(mcDigits);
+      if (!fmcsa.ok) {
+        const fmcsaOverride = resolveManagementOverride({
+          override: req.body.fmcsaOverride === true,
+          reason: req.body.fmcsaOverrideReason,
+          email: staffEmail,
+        });
+        if (!fmcsaOverride.ok) {
+          res.status(400).json({ error: fmcsa.reason, code: fmcsa.code });
+          return;
+        }
+        releaseOverrideNote = `FMCSA override MC ${mcDigits} — ${fmcsaOverride.reason}`;
+        await HoldOverrideLog.create({
+          companyId,
+          customerId,
+          userId: req.auth!.userId,
+          userEmail: staffEmail || "",
+          reason: fmcsaOverride.reason,
+          holdCodes: ["FMCSA"],
+        });
+      }
+    }
+
+    if (outboundNeedsReleaseCode(expectedOutbound)) {
+      const code = String(req.body.releaseCode || "");
+      if (!releaseCodeMatches(expectedOutbound, code)) {
+        const codeOverride = resolveManagementOverride({
+          override: req.body.releaseCodeOverride === true,
+          reason: req.body.releaseCodeOverrideReason,
+          email: staffEmail,
+        });
+        if (!codeOverride.ok) {
+          res.status(400).json({
+            error: "Pickup release code does not match. Confirm with the customer or driver.",
+            code: "RELEASE_CODE_MISMATCH",
+          });
+          return;
+        }
+        releaseOverrideNote = [
+          releaseOverrideNote,
+          `Release code override — ${codeOverride.reason}`,
+        ]
+          .filter(Boolean)
+          .join("\n");
+        await HoldOverrideLog.create({
+          companyId,
+          customerId,
+          userId: req.auth!.userId,
+          userEmail: staffEmail || "",
+          reason: codeOverride.reason,
+          holdCodes: ["RELEASE_CODE"],
+        });
+      }
+    }
+
+    if (
+      expectedOutbound &&
+      expectedOutbound.status === "expected" &&
+      !expectedOutbound.releaseCode
+    ) {
+      await issueOutboundReleaseCode(String(expectedOutbound._id));
+      res.status(409).json({
+        error:
+          "A pickup release code was just emailed to the customer. Confirm it with the driver, then ship again.",
+        code: "RELEASE_CODE_ISSUED",
+      });
+      return;
+    }
+
     const hold = await customerOutboundHold(String(companyId), String(customerId));
     const actor = actorEarly;
     const override = resolveHoldOverride(hold, {
@@ -1057,7 +1230,7 @@ router.post("/ship", requireRole("admin", "staff"), async (req, res, next) => {
       palletIds: pallets.map((p) => p._id),
       releasedByEmail: staffEmail || "",
       releasedByUserId: req.auth!.userId,
-      notes: [notes || (lpnId ? `Shipped via LPN ${lpnId}` : ""), lienOverrideNote]
+      notes: [notes || (lpnId ? `Shipped via LPN ${lpnId}` : ""), releaseOverrideNote, lienOverrideNote]
         .filter(Boolean)
         .join("\n"),
       bol: {
@@ -1210,6 +1383,7 @@ router.post("/ship", requireRole("admin", "staff"), async (req, res, next) => {
       if (expected && String(expected.customerId) === String(customerId)) {
         expected.status = "completed";
         expected.completedAt = new Date();
+        expected.releaseCodeConsumedAt = expected.releaseCodeConsumedAt || new Date();
         expected.notes = `${expected.notes || ""}${expected.notes ? " · " : ""}Shipped as ${shipment.bolNumber || shipment._id}`.trim();
         await expected.save();
       }

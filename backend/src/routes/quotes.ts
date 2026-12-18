@@ -4,6 +4,8 @@ import { Quote } from "../models/Quote";
 import { Customer } from "../models/Customer";
 import { Invoice } from "../models/Invoice";
 import { Company } from "../models/Company";
+import { Shipment } from "../models/Shipment";
+import { Warehouse } from "../models/Warehouse";
 import { loadCompanyFees } from "../services/customerFees";
 import { issuePortalInvite } from "../services/portalInvite";
 import { sendQuoteEmail } from "../services/mail";
@@ -17,7 +19,8 @@ import {
 } from "../services/quotePricing";
 
 const router = Router();
-router.use(requireAuth, requireRole("admin", "staff"));
+router.use(requireAuth);
+const staffOnly = requireRole("admin", "staff");
 
 function lineInputs(body: { lines?: unknown }): QuoteLineInput[] {
   if (!Array.isArray(body.lines)) return [];
@@ -29,6 +32,8 @@ function lineInputs(body: { lines?: unknown }): QuoteLineInput[] {
       unitAmount: line.unitAmount,
       description: line.description,
       billingType: line.billingType,
+      pallets: line.pallets,
+      days: line.days,
     };
   });
 }
@@ -74,7 +79,7 @@ async function companyHeader(companyId: string) {
   };
 }
 
-router.get("/catalog", async (req, res, next) => {
+router.get("/catalog", staffOnly, async (req, res, next) => {
   try {
     const companyId = req.auth!.companyId;
     const [fees, party] = await Promise.all([
@@ -91,7 +96,11 @@ router.get("/", async (req, res, next) => {
   try {
     const companyId = req.auth!.companyId;
     const { page, limit, skip } = parsePagination(req.query as Record<string, unknown>);
-    const filter = { companyId };
+    const filter: Record<string, unknown> = { companyId };
+    if (req.auth!.role === "customer") {
+      filter.customerId = req.auth!.customerId;
+      filter.status = { $in: ["sent", "accepted", "declined"] };
+    }
     const [total, quotes] = await Promise.all([
       Quote.countDocuments(filter),
       Quote.find(filter)
@@ -106,7 +115,7 @@ router.get("/", async (req, res, next) => {
   }
 });
 
-router.post("/", async (req, res, next) => {
+router.post("/", staffOnly, async (req, res, next) => {
   try {
     const companyId = req.auth!.companyId;
     const customerId = req.body.customerId || null;
@@ -157,7 +166,7 @@ router.post("/", async (req, res, next) => {
   }
 });
 
-router.patch("/:id", async (req, res, next) => {
+router.patch("/:id", staffOnly, async (req, res, next) => {
   try {
     const companyId = req.auth!.companyId;
     const quote = await Quote.findOne({ _id: req.params.id, companyId });
@@ -205,10 +214,9 @@ router.patch("/:id", async (req, res, next) => {
 
 router.get("/:id/document", async (req, res, next) => {
   try {
-    const quote = await Quote.findOne({ _id: req.params.id, companyId: req.auth!.companyId }).populate(
-      "customerId",
-      "name email"
-    );
+    const filter: Record<string, unknown> = { _id: req.params.id, companyId: req.auth!.companyId };
+    if (req.auth!.role === "customer") filter.customerId = req.auth!.customerId;
+    const quote = await Quote.findOne(filter).populate("customerId", "name email");
     if (!quote) {
       res.status(404).json({ error: "Estimate not found" });
       return;
@@ -230,7 +238,7 @@ router.get("/:id/document", async (req, res, next) => {
   }
 });
 
-router.post("/:id/email", async (req, res, next) => {
+router.post("/:id/email", staffOnly, async (req, res, next) => {
   try {
     const quote = await Quote.findOne({ _id: req.params.id, companyId: req.auth!.companyId }).populate(
       "customerId",
@@ -267,7 +275,7 @@ router.post("/:id/email", async (req, res, next) => {
         lines: quote.lines,
         total: quote.total,
         notes: quote.notes,
-      }),
+      }) + "\n\nSign in to the Phoenix portal to accept or decline this estimate.",
     });
     if (quote.status === "draft") quote.status = "sent";
     if (!quote.customerId) quote.prospectEmail = to;
@@ -283,14 +291,67 @@ router.post("/:id/email", async (req, res, next) => {
   }
 });
 
-function startingAccountType(lines: Array<{ billingType?: string; amount?: number }>) {
-  const types = new Set(lines.filter((line) => Number(line.amount) > 0).map((line) => line.billingType));
+const STORAGE_KEYS = new Set([
+  "floorStoragePerPalletMo",
+  "rackStoragePerPalletMo",
+  "inOutHandlingPerPallet",
+  "parcelStoragePerBoxDay",
+  "parcelReceivePerBox",
+  "parcelOutboundPerBox",
+  "parcelOversizePerPalletDay",
+]);
+
+function startingAccountType(lines: Array<{ billingType?: string; amount?: number; rateKey?: string }>) {
+  const paid = lines.filter((line) => Number(line.amount) > 0);
+  const types = new Set(paid.map((line) => line.billingType));
+  if (paid.length && paid.every((line) => STORAGE_KEYS.has(String(line.rateKey || "")))) {
+    return "pallet" as const;
+  }
   if (types.has("contract")) return "contract" as const;
   if (types.has("rework") && !types.has("crossdock")) return "rework" as const;
   return "crossdock" as const;
 }
 
-router.post("/:id/invite", async (req, res, next) => {
+function expectedFromQuote(lines: Array<{ billingType?: string; rateKey?: string; qty?: number; pallets?: number | null }>) {
+  const paid = lines.filter((line) => Number(line.qty) > 0);
+  const types = new Set(paid.map((line) => line.billingType));
+  const storageOnly = paid.length > 0 && paid.every((line) => STORAGE_KEYS.has(String(line.rateKey || "")));
+  const serviceType = storageOnly
+    ? "drop_and_store"
+    : types.has("rework") && !types.has("crossdock")
+      ? "trailer_rework"
+      : "crossdock";
+  const palletCount = Math.max(
+    1,
+    ...paid.map((line) => Number(line.pallets) || Number(line.qty) || 1)
+  );
+  return { serviceType, palletCount: Math.min(200, palletCount), direction: "inbound" as const };
+}
+
+async function createExpectedForQuote(quote: InstanceType<typeof Quote>) {
+  if (!quote.customerId || quote.expectedShipmentId || quote.status !== "accepted") return null;
+  const warehouse = await Warehouse.findOne({ companyId: quote.companyId, active: true }).sort({ name: 1 });
+  if (!warehouse) return null;
+  const plan = expectedFromQuote(quote.lines);
+  const shipment = await Shipment.create({
+    companyId: quote.companyId,
+    warehouseId: warehouse._id,
+    customerId: quote.customerId,
+    direction: plan.direction,
+    serviceType: plan.serviceType,
+    status: "expected",
+    expectedPalletCount: plan.palletCount,
+    jobName: quote.number,
+    poNumber: quote.number,
+    notes: `From estimate ${quote.number} · ${plan.palletCount} pallet(s)`,
+    palletIds: [],
+  });
+  quote.expectedShipmentId = shipment._id;
+  await quote.save();
+  return shipment;
+}
+
+router.post("/:id/invite", staffOnly, async (req, res, next) => {
   try {
     const companyId = req.auth!.companyId;
     const quote = await Quote.findOne({ _id: req.params.id, companyId });
@@ -358,7 +419,6 @@ router.post("/:id/invite", async (req, res, next) => {
         name: customer.contact || customer.name,
       });
     }
-    quote.status = "accepted";
     await quote.save();
     const saved = await Quote.findById(quote._id).populate("customerId", "name email");
     res.json({ quote: saved });
@@ -372,7 +432,7 @@ router.post("/:id/invite", async (req, res, next) => {
   }
 });
 
-router.post("/:id/invoice", async (req, res, next) => {
+router.post("/:id/invoice", staffOnly, async (req, res, next) => {
   try {
     const companyId = req.auth!.companyId;
     const quote = await Quote.findOne({ _id: req.params.id, companyId });
@@ -382,6 +442,10 @@ router.post("/:id/invoice", async (req, res, next) => {
     }
     if (quote.status === "declined") {
       res.status(400).json({ error: "This estimate was declined" });
+      return;
+    }
+    if (quote.status !== "accepted") {
+      res.status(400).json({ error: "Accept this estimate before creating an invoice" });
       return;
     }
     if (!quote.customerId) {
@@ -440,7 +504,6 @@ router.post("/:id/invoice", async (req, res, next) => {
       return;
     }
     quote.invoiceId = invoice._id;
-    quote.status = "accepted";
     await quote.save();
     const saved = await Quote.findById(quote._id).populate("customerId", "name email");
     res.json({ quote: saved, invoice });
@@ -449,9 +512,71 @@ router.post("/:id/invoice", async (req, res, next) => {
   }
 });
 
+router.post("/:id/accept", async (req, res, next) => {
+  try {
+    const filter: Record<string, unknown> = { _id: req.params.id, companyId: req.auth!.companyId };
+    if (req.auth!.role === "customer") filter.customerId = req.auth!.customerId;
+    const quote = await Quote.findOne(filter);
+    if (!quote) {
+      res.status(404).json({ error: "Estimate not found" });
+      return;
+    }
+    if (quote.status === "declined") {
+      res.status(400).json({ error: "This estimate was declined" });
+      return;
+    }
+    if (quote.status === "draft") {
+      res.status(400).json({ error: "Email this estimate before it can be accepted" });
+      return;
+    }
+    quote.status = "accepted";
+    await quote.save();
+    const shipment = await createExpectedForQuote(quote);
+    const saved = await Quote.findById(quote._id).populate("customerId", "name email");
+    res.json({ quote: saved, shipment });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/:id/expected", staffOnly, async (req, res, next) => {
+  try {
+    const companyId = req.auth!.companyId;
+    const quote = await Quote.findOne({ _id: req.params.id, companyId });
+    if (!quote) {
+      res.status(404).json({ error: "Estimate not found" });
+      return;
+    }
+    if (quote.status !== "accepted") {
+      res.status(400).json({ error: "Accept this estimate before creating an Expected job" });
+      return;
+    }
+    if (!quote.customerId) {
+      res.status(400).json({ error: "Invite the prospect as a customer before creating an Expected job" });
+      return;
+    }
+    if (quote.expectedShipmentId) {
+      const existing = await Shipment.findById(quote.expectedShipmentId);
+      res.json({ quote, shipment: existing });
+      return;
+    }
+    const shipment = await createExpectedForQuote(quote);
+    if (!shipment) {
+      res.status(400).json({ error: "No warehouse is set up" });
+      return;
+    }
+    const saved = await Quote.findById(quote._id).populate("customerId", "name email");
+    res.status(201).json({ quote: saved, shipment });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.post("/:id/decline", async (req, res, next) => {
   try {
-    const quote = await Quote.findOne({ _id: req.params.id, companyId: req.auth!.companyId });
+    const filter: Record<string, unknown> = { _id: req.params.id, companyId: req.auth!.companyId };
+    if (req.auth!.role === "customer") filter.customerId = req.auth!.customerId;
+    const quote = await Quote.findOne(filter);
     if (!quote) {
       res.status(404).json({ error: "Estimate not found" });
       return;

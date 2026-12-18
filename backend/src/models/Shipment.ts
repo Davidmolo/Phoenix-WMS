@@ -118,6 +118,10 @@ const shipmentSchema = new Schema(
     },
     pickupChangeFlag: { type: Boolean, default: false },
     pickupChangeNote: { type: String, default: "" },
+    /** Outbound pickup — driver must quote before load (portal + email to customer). */
+    releaseCode: { type: String, default: "" },
+    releaseCodeIssuedAt: { type: Date, default: null },
+    releaseCodeConsumedAt: { type: Date, default: null },
     releasedByEmail: { type: String, default: "" },
     releasedByUserId: { type: Schema.Types.ObjectId, ref: "User", default: null },
   },

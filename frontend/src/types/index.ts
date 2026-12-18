@@ -1,4 +1,4 @@
-export type BillingMethod = "pallet" | "sqft" | "contract" | "crossdock";
+export type BillingMethod = "pallet" | "sqft" | "contract" | "crossdock" | "rework";
 
 export type Customer = {
   _id: string;
@@ -256,6 +256,8 @@ export type Shipment = {
   expectedPalletCount?: number | null;
   pickupAuth?: PickupAuth;
   pickupChangeFlag?: boolean;
+  releaseCode?: string;
+  releaseCodeConsumedAt?: string | null;
   bol?: ShipmentBol;
 };
 
@@ -266,6 +268,8 @@ export type QuoteLine = {
   qty: number;
   unitAmount: number;
   amount: number;
+  pallets?: number | null;
+  days?: number | null;
 };
 
 export type Quote = {
@@ -281,6 +285,7 @@ export type Quote = {
   lines: QuoteLine[];
   total: number;
   invoiceId?: string | null;
+  expectedShipmentId?: string | null;
   createdAt?: string;
 };
 

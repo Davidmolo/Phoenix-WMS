@@ -120,7 +120,9 @@ function formFromCustomer(c: Customer): EditForm {
           ? "crossdock"
           : c.billingMethod === "contract" || c.billingMethod === "sqft"
             ? "contract"
-            : "crossdock",
+            : c.billingMethod === "pallet"
+              ? "pallet"
+              : "crossdock",
     testAccount: Boolean(c.testAccount),
     contractFee: c.contractFee != null ? String(c.contractFee) : "",
     contractSqft: c.contractSqft != null ? String(c.contractSqft) : "",
@@ -834,12 +836,13 @@ export default function CustomerDetailPage({ customerId }: { customerId: string 
                   <FormGrid cols={3}>
                     <Field
                       label="Account type"
-                      hint="Contract, Crossdock, or Rework. A contract customer can still run a one-off crossdock."
+                      hint="Storage, Contract, Crossdock, or Rework. A contract customer can still run a one-off crossdock."
                     >
                       <Select
                         value={form.billingMethod}
                         onChange={(e) => setForm({ ...form, billingMethod: e.target.value })}
                       >
+                        <option value="pallet">Storage — pallet storage</option>
                         <option value="contract">Contract — monthly on the 1st, Net 30</option>
                         <option value="crossdock">Crossdock — billed when the job ends</option>
                         <option value="rework">Rework — billed when the job ends</option>

@@ -5,6 +5,7 @@ import { User } from "../models/User";
 import { signToken, requireAuth } from "../middleware/auth";
 import { loadInvite, activateCustomerPortal } from "../services/portalInvite";
 import { rateLimit } from "../middleware/rateLimit";
+import { releaseStaffAllowed } from "../services/pickupRelease";
 
 const router = Router();
 
@@ -54,6 +55,7 @@ router.post("/login", loginRateLimit, async (req, res, next) => {
         role: user.role,
         companyId: user.companyId,
         customerId: user.customerId,
+        releaseStaff: releaseStaffAllowed(user.email),
       },
     });
   } catch (err) {
@@ -78,7 +80,13 @@ router.get("/me", requireAuth, async (req, res, next) => {
         email: user.email,
       });
     }
-    res.json({ user, token });
+    res.json({
+      user: {
+        ...user.toObject(),
+        releaseStaff: releaseStaffAllowed(user.email),
+      },
+      token,
+    });
   } catch (err) {
     next(err);
   }
